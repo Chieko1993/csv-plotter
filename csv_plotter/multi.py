@@ -37,6 +37,7 @@ class Layer:
     width: float = 1.5              # 線の太さ（折れ線）/ 点の大きさの目安（散布図は ×15）
     alpha: float = 0.8
     right_axis: bool = False        # 右側の Y 軸に描く（散布図・トレンド）
+    cmap_col: str | None = None     # 散布図: この列（時刻・数値）で点の色を連続的に変える
 
     def to_dict(self) -> dict:
         return dict(self.__dict__)
@@ -57,6 +58,9 @@ def common_options(kind: str) -> list[Option]:
         opts += [Option("bins", "bins (棒の数)", "int", default=30, minimum=2, maximum=1000),
                  Option("stat", "stat (count=件数 / percent=割合% / density=密度)", "choice",
                         default="count", choices=["count", "percent", "density"])]
+    if kind == "scatter":
+        from csv_plotter.plots import colormap
+        opts += [o for o in colormap.OPTIONS if o.key != "cmap_col"]   # 列はレイヤーごと
     if kind in USES_X:
         opts += [Option("y2label", "右のY軸ラベル", "text", default="", group="軸"),
                  Option("y2min", "右のY最小 (空=自動)", "text", default="", group="軸"),
@@ -112,12 +116,18 @@ def prepare(kind: str, items: list[tuple[Layer, str, pd.DataFrame]],
                                  "の列を選んでください")
             if c not in df.columns:
                 raise ValueError(f"{name}: 列「{c}」がそのノードの結果にありません")
-        cols = list(dict.fromkeys([c for c in (lay.x if kind in USES_X else None, lay.y) if c]))
+        cmc = lay.cmap_col if kind == "scatter" else None
+        if cmc and cmc not in df.columns:
+            raise ValueError(f"{name}: 色の列「{cmc}」がそのノードの結果にありません")
+        cols = list(dict.fromkeys([c for c in (lay.x if kind in USES_X else None, lay.y, cmc)
+                                   if c]))
         sub = df[cols]
         helper = PlotType()
         if kind in USES_X:
             sub = helper.text_axis(sub, lay.x, f"{name}の X 軸")
             sub = helper.text_axis(sub, lay.y, f"{name}の Y 軸")
+            if cmc:
+                sub = helper.text_axis(sub, cmc, f"{name}の色の列")
         if not pd.api.types.is_numeric_dtype(sub[lay.y]) and not (
                 kind in USES_X and pd.api.types.is_datetime64_any_dtype(sub[lay.y])):
             raise ValueError(f"{name}: 「{lay.y}」は数値の列ではありません")
@@ -154,11 +164,28 @@ def render_layers(kind: str, items: list[tuple[Layer, str, pd.DataFrame]],
     if kind in USES_X:
         if any(p.layer.right_axis for p in layers):
             ax2 = ax.twinx()
+        from csv_plotter.plots import colormap
+        cm_layers = [p for p in layers if kind == "scatter" and p.layer.cmap_col]
+        limits = None
+        bar_done = False
+        if cm_layers:   # 色の範囲は全レイヤーでそろえる（同じ色 = 同じ時刻）
+            vals = [colormap.values(p.df[p.layer.cmap_col].dropna()) for p in cm_layers]
+            if len({d for _v, d in vals}) > 1:
+                raise ValueError("色の列が、時刻のレイヤーと数値のレイヤーで混ざっています。"
+                                 "どちらかにそろえてください")
+            allv = np.concatenate([v for v, _d in vals if len(v)] or [np.array([0.0])])
+            limits = (float(np.nanmin(allv)), float(np.nanmax(allv)))
         for p in layers:
             target = ax2 if p.layer.right_axis else ax
             m = MARKERS.get(p.layer.marker, p.layer.marker if p.layer.marker in "osD^x+" else "o")
             lab = p.label + (" (右軸)" if p.layer.right_axis else "")
-            if kind == "scatter":
+            if kind == "scatter" and p.layer.cmap_col:
+                colormap.draw(target, p.df, p.layer.x, p.layer.y, p.layer.cmap_col, opts,
+                              size=max(p.layer.width, 0.1) * 15, alpha=p.layer.alpha,
+                              marker=m or "o", label=lab, limits=limits,
+                              colorbar=bool(opts.get("colorbar", True)) and not bar_done)
+                bar_done = True
+            elif kind == "scatter":
                 target.scatter(p.df[p.layer.x], p.df[p.layer.y], s=max(p.layer.width, 0.1) * 15,
                                color=p.color, alpha=p.layer.alpha, marker=m or "o", label=lab,
                                rasterized=len(p.df) > 5000, edgecolors="none")

@@ -6,6 +6,7 @@ import seaborn as sns
 
 from csv_plotter.options import Option
 from csv_plotter.plots import register
+from csv_plotter.plots import colormap
 from csv_plotter.plots.base import PlotType
 
 
@@ -31,6 +32,7 @@ class ScatterPlot(PlotType):
                maximum=0.5, step=0.05, group="体裁",
                help="1〜5 の段階評価どうしなど、点がぴったり重なるときに。"
                     "目盛り1つ分に対する割合（0.15 くらいがおすすめ）。値そのものは変わりません"),
+        *colormap.OPTIONS,
     )
 
     def draw(self, df, opts, ax):
@@ -39,6 +41,9 @@ class ScatterPlot(PlotType):
         if x == y:
             self.notes.append("X と Y に同じ列が選ばれています")
         df = self.text_axis(self.text_axis(df, x, "X軸"), y, "Y軸")
+        cmc = opts.get("cmap_col")
+        if cmc:
+            return self._draw_colormap(df, opts, ax, x, y, cmc)
         df = self.as_category(self.as_category(df, hue), style)
         pal = self.hue_palette(opts, hue, df)
         plot_df = df
@@ -73,3 +78,28 @@ class ScatterPlot(PlotType):
                             color="0.2", line_kws={"lw": 1.5})
         self.date_axis(ax, df, x, y)
         self.finish_axes(ax, opts)
+
+    def _draw_colormap(self, df, opts, ax, x, y, c):
+        """時刻・数値の列で色を連続的に変える（時間とともにどこへ移るかを見る用）。"""
+        df = self.text_axis(df, c, "色の列")
+        if opts.get("hue"):
+            self.notes.append("「色を連続的に変える列」を使ったので、「色で分ける列」は使っていません")
+        if opts.get("style"):
+            self.notes.append("カラーマップのときは「マーカー形で分ける列」は使えません")
+        if opts.get("reg"):
+            if any(pd.api.types.is_datetime64_any_dtype(df[k]) for k in (x, y)):
+                raise ValueError("回帰直線は日時の軸では引けません（回帰直線のチェックを外してください）")
+        colormap.draw(ax, df, x, y, c, opts, size=float(opts.get("size", 30)),
+                      alpha=float(opts.get("alpha", 0.8)))
+        if opts.get("reg"):
+            sns.regplot(data=df, x=x, y=y, scatter=False, ci=None, ax=ax, color="0.2",
+                        line_kws={"lw": 1.5})
+        ax.set_xlabel(x)
+        ax.set_ylabel(y)
+        self.date_axis(ax, df, x, y)
+        o = dict(opts)
+        if not opts.get("endpoints"):
+            o["legend"] = False        # 色はカラーバーで分かるので凡例はなし
+        elif opts.get("legend", True):
+            ax.legend(loc="best")
+        self.finish_axes(ax, o)

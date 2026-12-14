@@ -130,7 +130,8 @@ def smoke_test(win) -> int:
     from csv_plotter import multi
     from csv_plotter.options import defaults
     for kind in multi.KINDS:   # 複数グラフも全種類
-        items = [(multi.Layer(1, x="a", y="b"), "A", df),
+        items = [(multi.Layer(1, x="a", y="b", cmap_col="g" if kind == "scatter" else None),
+                  "A", df),
                  (multi.Layer(2, x="a", y="a", right_axis=kind in multi.USES_X), "B", df)]
         fig = multi.render_layers(kind, items, defaults(multi.common_options(kind)))
         save_figure(fig, out / f"multi_{kind}.png")
