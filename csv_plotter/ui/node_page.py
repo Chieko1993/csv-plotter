@@ -8,7 +8,7 @@ import pandas as pd
 from PySide6.QtCore import QMimeData, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel, QLineEdit,
-                               QPushButton, QSplitter, QTableView, QTreeWidget,
+                               QPushButton, QSplitter, QTableView, QTabWidget, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from csv_plotter import ops
@@ -16,7 +16,7 @@ from csv_plotter.graph.model import NOT_CONNECTED, READ_CSV
 from csv_plotter.ui.options_tree import OptionsTree
 from csv_plotter.ui.pandas_model import PandasModel
 from csv_plotter.ui.query_builder import QueryBuilder
-from csv_plotter.ui.state import AppState
+from csv_plotter.ui.state import AppState, busy
 from csv_plotter.ui.node_editor import NodeScene, NodeView
 from csv_plotter.data import datetime_columns, numeric_columns
 
@@ -172,10 +172,20 @@ class NodePage(QWidget):
         self.result = QLabel("")
         self.result.setWordWrap(True)
         pv.addWidget(self.result)
+        # 結果の表: 「先頭の行」と「統計量」をタブで切り替える
         self.preview = QTableView()
         self.preview_model = PandasModel()
         self.preview.setModel(self.preview_model)
-        pv.addWidget(self.preview, 1)
+        self.stats = QTableView()
+        self.stats_model = PandasModel()
+        self.stats.setModel(self.stats_model)
+        self.result_tabs = QTabWidget()
+        self.result_tabs.addTab(self.preview, "先頭の行")
+        self.result_tabs.addTab(self.stats, "統計量")
+        self.result_tabs.currentChanged.connect(lambda _i: self._update_stats())
+        self._result_df: pd.DataFrame | None = None
+        self._stats_for = None
+        pv.addWidget(self.result_tabs, 1)
         right.addWidget(prev)
         right.setStretchFactor(0, 3)
         right.setStretchFactor(1, 2)
@@ -389,6 +399,7 @@ class NodePage(QWidget):
         if nid is None:
             self.result.setText("")
             self.preview_model.set_dataframe(pd.DataFrame())
+            self._set_result(None)
             return
         df, err = self.state.evaluate(nid)
         self.refresh_status()
@@ -397,11 +408,13 @@ class NodePage(QWidget):
                                 "このノードの入力 ● へドラッグしてつないでください")
             self.result.setStyleSheet("color: #666;")
             self.preview_model.set_dataframe(pd.DataFrame())
+            self._set_result(None)
             return
         if err:
             self.result.setText(f"⚠ エラー: {err}")
             self.result.setStyleSheet("color: #b00;")
             self.preview_model.set_dataframe(pd.DataFrame())
+            self._set_result(None)
             return
         self.result.setStyleSheet("")
         from csv_plotter.settings import settings
@@ -409,6 +422,27 @@ class NodePage(QWidget):
         self.result.setText(f"結果: {len(df):,} 行 × {len(df.columns)} 列"
                             f"（先頭 {min(k, len(df)):,} 行を表示）")
         self.preview_model.set_dataframe(df.head(k))
+        self._set_result(df)
+
+    def _set_result(self, df):
+        self._result_df = df
+        self._update_stats()
+
+    def _update_stats(self):
+        """統計量タブを開いているときだけ計算する（100万行でも先頭の行の表示は速いまま）。"""
+        df = self._result_df
+        if self.result_tabs.currentWidget() is not self.stats:
+            return
+        if df is None:
+            self.stats_model.set_dataframe(pd.DataFrame())
+            self._stats_for = None
+            return
+        if self._stats_for is df:
+            return
+        from csv_plotter.ui.data_page import overview
+        with busy():
+            self.stats_model.set_dataframe(overview(df).round(4).reset_index())
+        self._stats_for = df
 
     def apply(self):
         nid = self.current

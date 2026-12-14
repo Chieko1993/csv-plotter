@@ -26,6 +26,16 @@ class LinePlot(PlotType):
                choices=["そのまま結ぶ", "平均", "中央値"]),
         Option("errorbar", "ばらつきの帯", "choice", default="なし",
                choices=["なし", "標準偏差 (sd)", "95%信頼区間 (ci)"]),
+        Option("ys2", "右のY軸 (2本目) の列", "columns", numeric_only=True, optional=True, group="Y軸を増やす",
+               help="単位の違う列（例: 液面 mm と 温度 ℃）を、右側の別の目盛りで重ねて描きます"),
+        Option("y2label", "右のY軸 (2本目) の名前 (空=列名)", "text", default="", group="Y軸を増やす"),
+        Option("y2min", "右のY軸 (2本目) 最小 (空=自動)", "text", default="", group="Y軸を増やす"),
+        Option("y2max", "右のY軸 (2本目) 最大 (空=自動)", "text", default="", group="Y軸を増やす"),
+        Option("ys3", "右のY軸 (3本目) の列", "columns", numeric_only=True, optional=True, group="Y軸を増やす",
+               help="さらに外側に3本目の目盛りを付けます"),
+        Option("y3label", "右のY軸 (3本目) の名前 (空=列名)", "text", default="", group="Y軸を増やす"),
+        Option("y3min", "右のY軸 (3本目) 最小 (空=自動)", "text", default="", group="Y軸を増やす"),
+        Option("y3max", "右のY軸 (3本目) 最大 (空=自動)", "text", default="", group="Y軸を増やす"),
         Option("markers", "点を表示", "bool", default=False, group="体裁"),
         Option("linewidth", "線の太さ", "float", default=1.5, minimum=0.2,
                maximum=10, step=0.5, group="体裁"),
@@ -50,6 +60,17 @@ class LinePlot(PlotType):
                   linewidth=opts.get("linewidth", 1.5), ax=ax, sort=True)
         if est is None and x != INDEX:
             self._check_zigzag(df, x, hue)
+        extra = [list(opts.get("ys2") or []), list(opts.get("ys3") or [])]
+        if any(extra):
+            if hue:
+                raise ValueError("右のY軸を使うときは『色で分ける列』は使えません"
+                                 "（列ごとに色を分けて描きます）")
+            self._draw_multi_axes(df, x, ys, extra, opts, ax, kw)
+            if x == INDEX:
+                ax.set_xlabel("行番号")
+            self.date_axis(ax, df, x)
+            self.finish_axes(ax, opts)
+            return
         if len(ys) == 1:
             sns.lineplot(data=df, x=x, y=ys[0], hue=hue, palette=pal, **kw)
         else:
@@ -64,6 +85,45 @@ class LinePlot(PlotType):
             ax.set_xlabel("行番号")
         self.date_axis(ax, df, x)
         self.finish_axes(ax, opts)
+
+    def _draw_multi_axes(self, df, x, ys, extra, opts, ax, kw):
+        """左の Y 軸 + 右に2本目・3本目の Y 軸（twinx）。凡例は1つにまとめる。"""
+        from csv_plotter.plots.base import _num
+        groups = [g for g in [ys] + extra if g]
+        n = sum(len(g) for g in groups)
+        colors = iter(sns.color_palette(opts.get("palette"), n))
+        axes = [ax]
+        handles, labels = [], []
+        kw = {k: v for k, v in kw.items() if k != "ax"}
+        for i, cols in enumerate([ys] + extra):
+            if not cols:
+                continue
+            if i == 0:
+                a = ax
+            else:
+                a = ax.twinx()
+                a.grid(False)
+                if len(axes) >= 2:   # 3本目は少し外側にずらす
+                    a.spines["right"].set_position(("axes", 1.0 + 0.2 * (len(axes) - 1)))
+                axes.append(a)
+            first_color = None
+            for c in cols:
+                color = next(colors)
+                first_color = first_color or color
+                sns.lineplot(data=df, x=x, y=c, color=color, ax=a, label=c, legend=False, **kw)
+                handles.append(a.get_lines()[-1])
+                labels.append(c)
+            name = opts.get(f"y{i + 1}label") if i else opts.get("ylabel")
+            a.set_ylabel(name or "、".join(cols))
+            if len(cols) == 1:   # 列が1つなら、目盛りの色を線の色にそろえる
+                a.yaxis.label.set_color(first_color)
+                a.tick_params(axis="y", colors=first_color)
+            if i:
+                lo = _num(opts.get(f"y{i + 1}min", ""), f"右のY軸 ({i + 1}本目) 最小")
+                hi = _num(opts.get(f"y{i + 1}max", ""), f"右のY軸 ({i + 1}本目) 最大")
+                if lo is not None or hi is not None:
+                    a.set_ylim(bottom=lo, top=hi)
+        ax.legend(handles, labels)
 
     def _check_zigzag(self, df, x, hue):
         """同じ X に複数の行（実験1〜3回目など）があると、線が往復してギザギザになる。"""

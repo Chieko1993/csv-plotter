@@ -261,3 +261,12 @@ def test_graph_settings_survive_kind_switch_and_pairplot_scrolls(win, csv):
     gp.kind.setCurrentIndex(gp.kind.findData("scatter"))
     gp.draw()
     assert gp.figure is gp.main_figure
+
+
+def test_result_table_tabs_rows_and_stats(win, csv):
+    src = win.load(csv)
+    np_ = win.node_page
+    np_.scene.select(src)
+    assert np_.preview_model.rowCount() == 4
+    np_.result_tabs.setCurrentWidget(np_.stats)
+    assert np_.stats_model.rowCount() == 3          # 列ごとに1行
