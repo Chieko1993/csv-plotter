@@ -35,6 +35,17 @@ class Query(Operation):
         self.require(opts, "expr")
         return {"expr": opts["expr"]}
 
+    # 条件が未入力のときはエラーにせず、すべての行をそのまま通す
+    def apply(self, df, opts, *others):
+        if not str(opts.get("expr") or "").strip():
+            return df
+        return super().apply(df, opts, *others)
+
+    def code(self, opts, df=None, others=()):
+        if not str(opts.get("expr") or "").strip():
+            return "df = df  # query: 条件が未入力なので全行をそのまま通す"
+        return super().code(opts, df, others)
+
 
 def _slice_code(a, b, step=None):
     s = f"{'' if a is None else py(a)}:{'' if b is None else py(b)}"

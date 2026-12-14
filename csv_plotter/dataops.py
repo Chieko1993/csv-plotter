@@ -105,9 +105,21 @@ def condition_expr(c: Condition) -> str:
     return f"~({e})" if c.negate else e
 
 
+NO_VALUE = ("isna", "isnull", "notna", "notnull")
+
+
+def is_complete(c: Condition) -> bool:
+    """列が選ばれていて、値が必要な演算子なら値も入っている条件か。"""
+    if not c.column or str(c.column) == "None":
+        return False
+    return c.op in NO_VALUE or bool(str(c.value).strip())
+
+
 def build_query(conditions: Sequence[Condition], combine: str = "and") -> str:
+    """条件をつないで query 式にする。未入力の条件は飛ばす。"""
     if combine not in ("and", "or"):
         raise ValueError(combine)
+    conditions = [c for c in conditions if is_complete(c)]
     parts = [f"({condition_expr(c)})" for c in conditions]
     return f" {combine} ".join(parts)
 
@@ -120,7 +132,8 @@ def build_grouped_query(groups: Sequence[Group], combine: str = "and") -> str:
     for g in groups:
         inner = build_query(g.conditions, g.combine)
         if inner:
-            parts.append(inner if len(g.conditions) == 1 else f"({inner})")
+            done = sum(is_complete(c) for c in g.conditions)
+            parts.append(inner if done == 1 else f"({inner})")
     return f" {combine} ".join(parts)
 
 
