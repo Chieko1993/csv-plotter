@@ -341,3 +341,34 @@ def test_multi_layers_errors_are_clear():
     o["max_points"] = 1000
     fig = render_layers("scatter", [(Layer(1, x="x", y="y"), "A", big)], o)
     assert any("1,000 点" in n for n in fig._notes)
+
+
+def test_ticks_and_minor_grid():
+    from matplotlib.ticker import AutoMinorLocator, MultipleLocator
+    df = pd.DataFrame({"x": np.arange(100.0), "y": np.arange(100.0) ** 0.5,
+                       "t": pd.date_range("2026-01-01", periods=100, freq="h")})
+    cls = plots.get("scatter")
+    o = autofill(cls.all_options(), list(df.columns), ["x", "y"])
+    o.update({"x": "x", "y": "y", "xstep": "10", "xminor": 5, "yticks": 4, "grid_minor": True,
+              "grid_axis": "横線だけ (Y)"})
+    fig = render(cls, df, o)
+    ax = fig.axes[0]
+    assert isinstance(ax.xaxis.get_major_locator(), MultipleLocator)
+    assert 0.0 in ax.get_xticks() and 10.0 in ax.get_xticks()
+    assert isinstance(ax.xaxis.get_minor_locator(), AutoMinorLocator)
+    assert len([t for t in ax.get_yticks() if 0 <= t <= 10]) <= 6
+    assert not any(line.get_visible() for line in ax.get_xgridlines())   # 縦線は引かない
+    # 日時の軸: 数は使える、間隔はエラーで案内
+    cls = plots.get("line")
+    o = autofill(cls.all_options(), list(df.columns), ["y"])
+    o.update({"x": "t", "ys": ["y"], "xticks": 4})
+    fig = render(cls, df, o)
+    assert 2 <= len(fig.axes[0].get_xticks()) <= 8
+    o["xstep"] = "1"
+    with pytest.raises(ValueError, match="日時"):
+        render(cls, df, o)
+    # 箱ひげの条件の軸は変えない（エラーにならない）
+    cls = plots.get("box")
+    o = autofill(cls.all_options(), list(df.columns), ["y"])
+    o.update({"xticks": 3, "yticks": 3})
+    render(cls, df.assign(g=np.arange(100) % 3), o)

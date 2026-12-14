@@ -83,7 +83,75 @@ AXIS_OPTIONS: tuple[Option, ...] = (
     Option("xmax", "X最大 (空=自動)", "text", default="", group="軸"),
     Option("ymin", "Y最小 (空=自動)", "text", default="", group="軸"),
     Option("ymax", "Y最大 (空=自動)", "text", default="", group="軸"),
+    Option("xticks", "X: 目盛り（数値）の数 (0=自動)", "int", default=0, minimum=0, maximum=100,
+           group="目盛り・グリッド線",
+           help="おおよその数です。きりのいい値になるよう少し増減します"),
+    Option("xstep", "X: 目盛りの間隔 (空=自動。数より優先)", "text", default="",
+           group="目盛り・グリッド線", help="例: 0.5 なら 0, 0.5, 1.0 … に目盛り（日時の軸では使えません）"),
+    Option("xminor", "X: 補助目盛りの分割数 (0=なし, 2=間に1本)", "int", default=0, minimum=0,
+           maximum=20, group="目盛り・グリッド線"),
+    Option("yticks", "Y: 目盛り（数値）の数 (0=自動)", "int", default=0, minimum=0, maximum=100,
+           group="目盛り・グリッド線"),
+    Option("ystep", "Y: 目盛りの間隔 (空=自動。数より優先)", "text", default="",
+           group="目盛り・グリッド線"),
+    Option("yminor", "Y: 補助目盛りの分割数 (0=なし, 2=間に1本)", "int", default=0, minimum=0,
+           maximum=20, group="目盛り・グリッド線"),
+    Option("grid_axis", "主グリッド線を引く向き", "choice", default="両方",
+           choices=["両方", "縦線だけ (X)", "横線だけ (Y)"], group="目盛り・グリッド線"),
+    Option("grid_minor", "補助グリッド線（補助目盛りの線）", "bool", default=False,
+           group="目盛り・グリッド線"),
 )
+
+
+def apply_ticks(ax: Axes, opts: dict[str, Any]) -> None:
+    """目盛りの数・間隔・補助目盛り・グリッド線（主/補助）を設定する。
+
+    文字（カテゴリ）の軸は目盛りの位置が決まっているので変えない。
+    """
+    import matplotlib.dates as mdates
+    from matplotlib.ticker import AutoMinorLocator, FixedLocator, MaxNLocator, MultipleLocator
+
+    for p, axis, log_key in (("x", ax.xaxis, "logx"), ("y", ax.yaxis, "logy")):
+        if isinstance(axis.get_major_locator(), FixedLocator):
+            continue   # 箱ひげの「条件」の軸など
+        is_date = isinstance(axis.get_major_locator(), mdates.DateLocator) or isinstance(
+            axis.get_major_formatter(), (mdates.ConciseDateFormatter, mdates.AutoDateFormatter,
+                                         mdates.DateFormatter))
+        is_log = bool(opts.get(log_key))
+        n = int(opts.get(f"{p}ticks", 0) or 0)
+        step = _num(opts.get(f"{p}step", ""), f"{p.upper()}の目盛りの間隔")
+        if step is not None and step <= 0:
+            raise ValueError(f"{p.upper()}の目盛りの間隔は 0 より大きくしてください")
+        if is_date:
+            if step is not None:
+                raise ValueError(f"{p.upper()}軸は日時なので、目盛りの間隔は使えません。"
+                                 "目盛りの数で指定してください")
+            if n:
+                loc = mdates.AutoDateLocator(minticks=max(1, n - 1), maxticks=n + 1)
+                axis.set_major_locator(loc)
+                axis.set_major_formatter(mdates.ConciseDateFormatter(loc))
+        elif not is_log:
+            if step is not None:
+                lo, hi = (ax.get_xlim() if p == "x" else ax.get_ylim())
+                if abs(hi - lo) / step > 500:
+                    raise ValueError(f"{p.upper()}の目盛りの間隔 {step:g} は細かすぎます"
+                                     f"（{abs(hi - lo) / step:,.0f} 本になります）")
+                axis.set_major_locator(MultipleLocator(step))
+            elif n:
+                axis.set_major_locator(MaxNLocator(nbins=n, steps=[1, 2, 2.5, 5, 10]))
+        minor = int(opts.get(f"{p}minor", 0) or 0)
+        if minor >= 2 and not is_log:
+            axis.set_minor_locator(AutoMinorLocator(minor))
+        elif opts.get("grid_minor") and not is_log and not is_date:
+            axis.set_minor_locator(AutoMinorLocator())
+    if opts.get("grid", True):
+        which = {"縦線だけ (X)": "x", "横線だけ (Y)": "y"}.get(opts.get("grid_axis", "両方"), "both")
+        ax.grid(False)
+        ax.grid(True, which="major", axis=which, alpha=0.3)
+        if opts.get("grid_minor"):
+            ax.grid(True, which="minor", axis=which, alpha=0.35, linestyle=":", linewidth=0.8)
+    elif opts.get("grid_minor"):
+        ax.grid(True, which="minor", alpha=0.35, linestyle=":", linewidth=0.8)
 SPEED_OPTIONS: tuple[Option, ...] = (
     Option("max_points", "描画する最大点数 (0=全点)", "int", default=100_000,
            minimum=0, maximum=100_000_000, step=10_000, group="速度",
@@ -341,6 +409,7 @@ class PlotType:
             ax.grid(True, alpha=0.3)
         else:
             ax.grid(False)
+        apply_ticks(ax, opts)
         leg = ax.get_legend()
         if leg is None:
             return

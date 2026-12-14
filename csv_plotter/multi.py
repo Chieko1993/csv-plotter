@@ -68,6 +68,8 @@ def common_options(kind: str) -> list[Option]:
     opts += list(AXIS_OPTIONS) + list(SAVE_OPTIONS)
     if kind not in USES_X:
         opts = [o for o in opts if o.key not in ("logx", "xmin", "xmax")]
+    if kind == "box":   # 箱ひげの X はレイヤー名なので目盛りの指定はない
+        opts = [o for o in opts if o.key not in ("xticks", "xstep", "xminor")]
     return [replace(o) for o in opts]
 
 
