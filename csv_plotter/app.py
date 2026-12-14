@@ -127,5 +127,13 @@ def smoke_test(win) -> int:
         fig = render(cls, df, autofill(cls.all_options(), list(df.columns), list(df.columns)))
         save_figure(fig, out / f"{cls.key}.png")   # 軽くした配布物でも保存できるか
         save_figure(fig, out / f"{cls.key}.pdf")
+    from csv_plotter import multi
+    from csv_plotter.options import defaults
+    for kind in multi.KINDS:   # 複数グラフも全種類
+        items = [(multi.Layer(1, x="a", y="b"), "A", df),
+                 (multi.Layer(2, x="a", y="a", right_axis=kind in multi.USES_X), "B", df)]
+        fig = multi.render_layers(kind, items, defaults(multi.common_options(kind)))
+        save_figure(fig, out / f"multi_{kind}.png")
+        save_figure(fig, out / f"multi_{kind}.pdf")
     win.close()
     return 0

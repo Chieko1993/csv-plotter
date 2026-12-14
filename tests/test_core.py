@@ -322,3 +322,22 @@ def test_crash_report(tmp_path, monkeypatch):
     text = p.read_text(encoding="utf-8")
     assert "RuntimeError: test" in text and "グラフ描画 開始" in text and "ノード数: 3" in text
     assert "## 今のスレッド" in text
+
+
+def test_multi_layers_errors_are_clear():
+    from csv_plotter.multi import Layer, common_options, render_layers
+    from csv_plotter.options import defaults
+    a = pd.DataFrame({"t": pd.date_range("2026-01-01", periods=10, freq="h"),
+                      "v": np.arange(10.0)})
+    b = pd.DataFrame({"t": np.arange(10.0), "v": np.arange(10.0)})
+    o = defaults(common_options("line"))
+    with pytest.raises(ValueError, match="型がレイヤーでそろって"):
+        render_layers("line", [(Layer(1, x="t", y="v"), "A", a), (Layer(2, x="t", y="v"), "B", b)], o)
+    with pytest.raises(ValueError, match="列を選んで"):
+        render_layers("line", [(Layer(1, x="t"), "A", a)], o)
+    with pytest.raises(ValueError, match="表示するレイヤー"):
+        render_layers("line", [(Layer(1, x="t", y="v", visible=False), "A", a)], o)
+    big = pd.DataFrame({"x": np.arange(200_000.0), "y": np.arange(200_000.0)})
+    o["max_points"] = 1000
+    fig = render_layers("scatter", [(Layer(1, x="x", y="y"), "A", big)], o)
+    assert any("1,000 点" in n for n in fig._notes)

@@ -27,7 +27,7 @@ MIME = "application/x-csvplotter-node"
 
 def _without_pos(snap: dict) -> list:
     """位置の移動だけの違いは「1手」に数えない。"""
-    return [{k: v for k, v in d.items() if k != "pos"} for d in snap.get("nodes", [])]
+    return [{k: v for k, v in d.items() if k != "pos"} for d in snap.get("nodes", [])]  # extra は見ない
 
 
 def _same(a, b) -> bool:
@@ -182,8 +182,12 @@ class NodePage(QWidget):
         apply_btn = QPushButton("適用して計算")
         apply_btn.setDefault(True)
         apply_btn.clicked.connect(self.apply)
+        self.export_btn = QPushButton("CSV に書き出す...")
+        self.export_btn.setToolTip("このノードの結果を CSV ファイルに保存します (to_csv)")
+        self.export_btn.clicked.connect(lambda: self.window().export_csv(self.current))
         row.addWidget(self.enabled)
         row.addStretch(1)
+        row.addWidget(self.export_btn)
         row.addWidget(apply_btn)
         sv.addLayout(row)
         right.addWidget(settings)
@@ -249,7 +253,9 @@ class NodePage(QWidget):
         self._restoring = True
         try:
             self.current = None
-            self.state.set_graph(Graph.from_dict(snap))
+            g = Graph.from_dict(snap)
+            g.extra = self.state.graph.extra      # 「複数グラフ」の設定は元に戻す対象にしない
+            self.state.set_graph(g)
             self.scene.set_graph(self.state.graph)
             self.refresh_status()
             if keep in self.state.graph.nodes:
@@ -450,7 +456,7 @@ class NodePage(QWidget):
 
     def _show_settings(self, nid, values: dict | None = None):
         has = nid is not None
-        for w in (self.help_btn, self.enabled):
+        for w in (self.help_btn, self.enabled, self.export_btn):
             w.setEnabled(has)
         if not has:
             self.title.setText("ノードを選んでください")
