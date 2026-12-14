@@ -48,7 +48,7 @@ Remove-Item -Recurse -Force "$dest\python\Lib\site-packages\bin" -ErrorAction Si
 #    QML・Quick・Designer・OpenGL のソフト描画・翻訳・Web 用データ・開発ツールは外す
 $ps = "$dest\python\Lib\site-packages\PySide6"
 $keepDll = '^(Qt6(Core|Gui|Widgets|Svg)\.dll|pyside6\.abi3\.dll|msvcp.*\.dll|vcruntime.*\.dll|concrt.*\.dll)$'
-$keepPyd = '^Qt(Core|Gui|Widgets)\.pyd$'
+$keepPyd = '^Qt(Core|Gui|Widgets|Svg)\.pyd$'  # QtSvg は matplotlib の Qt 画面で使う
 Get-ChildItem $ps -File | Where-Object {
     ($_.Extension -eq ".dll" -and $_.Name -notmatch $keepDll) -or
     ($_.Extension -eq ".pyd" -and $_.Name -notmatch $keepPyd) -or
