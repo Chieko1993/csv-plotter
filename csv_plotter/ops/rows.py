@@ -27,7 +27,7 @@ class Query(Operation):
     key = "query"
     category = CAT
     order = 10
-    summary = "条件式で行を抽出（AND/OR の組み立ては「抽出」タブが便利）"
+    summary = "条件に合う行を抽出。条件はグループごとに and / or で組み合わせられます"
     options = (Option("expr", "expr (条件式)", "text", default="",
                       help="例: `温度` > 20 and `条件` == 1"),)
 

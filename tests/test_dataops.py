@@ -25,8 +25,8 @@ def test_or_and_space_column(df):
 
 
 def test_null_and_contains(df):
-    assert apply_query(df, build_query([Condition("温度", "isnull")])).index.tolist() == [3]
-    q = build_query([Condition("温度", "contains", "20")])
+    assert apply_query(df, build_query([Condition("温度", "isna")])).index.tolist() == [3]
+    q = build_query([Condition("温度", "str.contains", "20")])
     assert apply_query(df, q).index.tolist() == [1, 4]
 
 
@@ -56,3 +56,17 @@ def test_find_value_after_filter_keeps_original_index(df):
 def test_column_summary(df):
     s = column_summary(df, "温度")
     assert s["空欄"] == "1" and s["最大"] == "30"
+
+
+def test_grouped_query_and_new_operators(df):
+    from csv_plotter.dataops import Group, build_grouped_query
+    expr = build_grouped_query([
+        Group([Condition("温度", "between", "15, 25"), Condition("条件", "isin", "2, 3")]),
+        Group([Condition("a b", "==", "5")]),
+    ], "or")
+    assert expr == ("((`温度`.between(15, 25)) and (`条件`.isin([2, 3]))) or (`a b` == 5)")
+    assert apply_query(df, expr).index.tolist() == [0, 1, 4]
+    neg = build_query([Condition("条件", "==", "1", negate=True)])
+    assert apply_query(df, neg).index.tolist() == [1, 3, 4]
+    s = build_query([Condition("温度", "str.startswith", "20")])
+    assert apply_query(df, s).index.tolist() == [1, 4]

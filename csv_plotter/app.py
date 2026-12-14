@@ -12,15 +12,20 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 
 def setup_style() -> None:
-    sns.set_theme(style="whitegrid")
-    # 日本語の列名が豆腐(□)にならないよう Windows 標準フォントを優先
     from matplotlib import font_manager
 
+    from csv_plotter.settings import settings
+
+    sns.set_theme(style=settings["theme"])
     installed = {f.name for f in font_manager.fontManager.ttflist}
+    # 日本語の列名が豆腐(□)にならないよう Windows 標準フォントを優先
     jp = [f for f in ("Meiryo", "Yu Gothic", "MS Gothic", "Noto Sans CJK JP")
           if f in installed]
+    if settings["font_family"]:
+        jp.insert(0, settings["font_family"])
     plt.rcParams["font.family"] = "sans-serif"
     plt.rcParams["font.sans-serif"] = jp + ["DejaVu Sans"]
+    plt.rcParams["font.size"] = float(settings["font_size"])
     plt.rcParams["axes.unicode_minus"] = False
 
 
@@ -51,6 +56,10 @@ def smoke_test(win) -> int:
     rng = np.random.default_rng(0)
     df = pd.DataFrame({"a": rng.normal(size=50), "b": rng.normal(size=50),
                        "g": rng.integers(0, 3, size=50)})
+    from csv_plotter import ops
+
+    if len(plots.all_plot_types()) < 5 or len(ops.all_operations()) < 30:
+        return 2  # プラグインが exe に同梱されていない
     for cls in plots.all_plot_types():
         render(cls, df, autofill(cls.all_options(), list(df.columns), list(df.columns)))
     win.close()
