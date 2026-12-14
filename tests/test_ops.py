@@ -167,3 +167,17 @@ def test_read_csv_options(tmp_path):
     df = g.evaluate(nid)
     assert df["A"].tolist() == [1.5, 3.5]
     assert "sep=';'" in g.script()
+
+
+def test_expression_can_use_str_and_other_builtins():
+    df = pd.DataFrame({"Date": ["2026/12/14", "2026/12/15"], "Time": ["09:00", "10:30"]})
+    E = ops.get("expression")()
+    out = E.apply(df, {"expr": 'df.assign(Date_Time=df["Date"].astype(str) + " "'
+                               ' + df["Time"].astype(str))'})
+    assert out["Date_Time"].tolist() == ["2026/12/14 09:00", "2026/12/15 10:30"]
+    out = E.apply(df, {"expr": "df.assign(n=len(df), r=round(1.26, 1), s=str(int(3.0)))"})
+    assert out["n"].tolist() == [2, 2] and out["r"][0] == 1.3 and out["s"][0] == "3"
+    with pytest.raises(NameError):   # ファイル操作や import は使えないまま
+        E.apply(df, {"expr": "open('x.txt')"})
+    with pytest.raises(NameError):
+        E.apply(df, {"expr": "__import__('os')"})
