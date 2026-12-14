@@ -16,8 +16,10 @@ BOOL = "bool"
 INT = "int"
 FLOAT = "float"
 TEXT = "text"
+FILE = "file"              # CSV ファイルを選ぶ（merge / concat 用）
+MULTICHOICE = "multichoice"  # 決まった選択肢から複数（チェックボックス）
 
-KINDS = {COLUMN, COLUMNS, CHOICE, BOOL, INT, FLOAT, TEXT}
+KINDS = {COLUMN, COLUMNS, CHOICE, BOOL, INT, FLOAT, TEXT, FILE, MULTICHOICE}
 
 
 @dataclass(frozen=True)
