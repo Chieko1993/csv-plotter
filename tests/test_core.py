@@ -372,3 +372,40 @@ def test_ticks_and_minor_grid():
     o = autofill(cls.all_options(), list(df.columns), ["y"])
     o.update({"xticks": 3, "yticks": 3})
     render(cls, df.assign(g=np.arange(100) % 3), o)
+
+
+def test_scatter_colormap_by_time_with_path_and_endpoints():
+    n = 300
+    df = pd.DataFrame({"t": pd.date_range("2026-12-01", periods=n, freq="min"),
+                       "x": np.arange(n) % 17, "y": np.arange(n) % 11, "g": np.arange(n) % 3})
+    cls = plots.get("scatter")
+    o = autofill(cls.all_options(), list(df.columns), ["x", "y"])
+    o.update({"x": "x", "y": "y", "cmap_col": "t", "hue": "g", "path": True, "endpoints": True,
+              "cmin": "2026-12-01 01:00"})
+    fig = render(cls, df, o)
+    assert len(fig.axes) == 2                                   # 本体 + カラーバー
+    assert fig.axes[1].get_ylabel() == "t"
+    labels = [t.get_text() for t in fig.axes[0].get_legend().get_texts()]
+    assert labels == ["始点", "終点"]
+    assert any("色で分ける列" in s for s in fig._notes)
+    o["cmin"] = "あした"
+    with pytest.raises(ValueError, match="日時として読めません"):
+        render(cls, df, o)
+    o.update({"cmin": "", "cmap_col": "x", "path": False, "endpoints": False, "colorbar": False})
+    fig = render(cls, df, o)
+    assert len(fig.axes) == 1 and fig.axes[0].get_legend() is None
+
+
+def test_multi_scatter_colormap_layers_share_range():
+    from csv_plotter.multi import Layer, common_options, render_layers
+    from csv_plotter.options import defaults
+    a = pd.DataFrame({"t": pd.date_range("2026-12-01", periods=50, freq="h"),
+                      "x": np.arange(50.0), "y": np.arange(50.0)})
+    b = a.iloc[25:].assign(y=lambda d: d.y + 5)
+    o = defaults(common_options("scatter"))
+    items = [(Layer(1, x="x", y="y", cmap_col="t"), "A", a),
+             (Layer(2, x="x", y="y", cmap_col="t", marker="■"), "B", b)]
+    fig = render_layers("scatter", items, o)
+    cols = [c for c in fig.axes[0].collections if c.get_array() is not None]
+    assert len(cols) == 2 and cols[0].get_clim() == cols[1].get_clim()
+    assert len(fig.axes) == 2      # カラーバーは1つだけ

@@ -20,9 +20,9 @@ from csv_plotter.ui.graph_page import FitCanvas
 from csv_plotter.ui.options_tree import OptionsTree
 from csv_plotter.ui.state import AppState, busy
 
-COLS = ["✔", "名前", "ノード（データ）", "X の列", "Y の列", "色", "マーカー", "線", "太さ",
-        "右軸"]
-C_VIS, C_NAME, C_NODE, C_X, C_Y, C_COLOR, C_MARK, C_LS, C_W, C_RIGHT = range(len(COLS))
+COLS = ["✔", "名前", "ノード（データ）", "X の列", "Y の列", "色", "色の列（連続）", "マーカー",
+        "線", "太さ", "右軸"]
+C_VIS, C_NAME, C_NODE, C_X, C_Y, C_COLOR, C_CMAP, C_MARK, C_LS, C_W, C_RIGHT = range(len(COLS))
 
 
 class MultiGraphPage(QWidget):
@@ -152,6 +152,7 @@ class MultiGraphPage(QWidget):
         self.table.setColumnHidden(C_RIGHT, not uses_x)
         self.table.setColumnHidden(C_MARK, self.kind_key() not in USES_X)
         self.table.setColumnHidden(C_LS, self.kind_key() != "line")
+        self.table.setColumnHidden(C_CMAP, self.kind_key() != "scatter")
         self.table.horizontalHeaderItem(C_Y).setText("Y の列" if uses_x else "値の列")
         self.table.horizontalHeaderItem(C_W).setText(
             "点の大きさ" if self.kind_key() == "scatter" else "太さ")
@@ -194,6 +195,21 @@ class MultiGraphPage(QWidget):
             color.customContextMenuRequested.connect(
                 lambda _p, r=r: self._set(r, "color", "", refill=True))
             self.table.setCellWidget(r, C_COLOR, color)
+            cm = QComboBox()
+            cm.setToolTip("時刻や数値の列を選ぶと、その値で点の色を連続的に変えます"
+                          "（色の範囲は全レイヤー共通。カラーマップは下の設定で）")
+            cm.addItem("(使わない)", None)
+            df = self.state.graph.cached(layer.node) if layer.node in self.state.graph.nodes \
+                else None
+            for col in cols:
+                if df is None or col not in df.columns or (
+                        pd.api.types.is_numeric_dtype(df[col])
+                        or pd.api.types.is_datetime64_any_dtype(df[col])):
+                    cm.addItem(col, col)
+            cm.setCurrentIndex(max(0, cm.findData(layer.cmap_col)))
+            cm.currentIndexChanged.connect(
+                lambda _i, r=r, w=cm: self._set(r, "cmap_col", w.currentData()))
+            self.table.setCellWidget(r, C_CMAP, cm)
             mk = QComboBox()
             mk.addItems(list(MARKERS))
             mk.setCurrentText(layer.marker if layer.marker in MARKERS else "●")
@@ -235,7 +251,7 @@ class MultiGraphPage(QWidget):
         setattr(self.layers[r], key, value)
         if key == "node":   # ノードを変えたら、同じ名前の列がなければ選び直してもらう
             cols = self._node_columns(value)
-            for k in ("x", "y"):
+            for k in ("x", "y", "cmap_col"):
                 if getattr(self.layers[r], k) not in cols:
                     setattr(self.layers[r], k, None)
         self.store()
