@@ -36,7 +36,10 @@ class LinePlot(PlotType):
         Option("y3label", "右のY軸 (3本目) の名前 (空=列名)", "text", default="", group="Y軸を増やす"),
         Option("y3min", "右のY軸 (3本目) 最小 (空=自動)", "text", default="", group="Y軸を増やす"),
         Option("y3max", "右のY軸 (3本目) 最大 (空=自動)", "text", default="", group="Y軸を増やす"),
-        Option("markers", "点を表示", "bool", default=False, group="体裁"),
+        Option("style", "描き方", "choice", default="線", choices=["線", "点だけ", "線と点"],
+               group="体裁", help="点だけ: 線でつながず、データの位置に点を打ちます"),
+        Option("markersize", "点の大きさ", "float", default=4.0, minimum=0.5, maximum=30,
+               step=0.5, group="体裁"),
         Option("linewidth", "線の太さ", "float", default=1.5, minimum=0.2,
                maximum=10, step=0.5, group="体裁"),
     )
@@ -57,9 +60,14 @@ class LinePlot(PlotType):
             opts.get("errorbar", "なし")]
         if est is None:
             err = None
-        kw = dict(estimator=est, errorbar=err, marker="o" if opts.get("markers") else None,
-                  linewidth=opts.get("linewidth", 1.5), ax=ax, sort=True)
-        if est is None and x != INDEX:
+        style = opts.get("style") or ("線と点" if opts.get("markers") else "線")
+        points_only = style == "点だけ"
+        kw = dict(estimator=est, errorbar=err, marker="o" if style != "線" else None,
+                  markersize=float(opts.get("markersize", 4.0) or 4.0),
+                  linewidth=0 if points_only else opts.get("linewidth", 1.5), ax=ax, sort=True)
+        if points_only:
+            kw["markeredgewidth"] = 0
+        if est is None and x != INDEX and not points_only:
             self._check_zigzag(df, x, hue)
         extra = [list(opts.get("ys2") or []), list(opts.get("ys3") or [])]
         if any(extra):
