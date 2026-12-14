@@ -43,6 +43,32 @@ Get-ChildItem "$dest\python\Lib\site-packages" -Recurse -Directory -Include "__p
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -Recurse -Force "$dest\python\Lib\site-packages\bin" -ErrorAction SilentlyContinue
 
+# 3b. 使っていない部品を外して軽くする（ユーザー承認済み: 約 134 MB → 65 MB）
+#  - PySide6: 使うのは QtCore / QtGui / QtWidgets と画面用プラグインだけ。
+#    QML・Quick・Designer・OpenGL のソフト描画・翻訳・Web 用データ・開発ツールは外す
+$ps = "$dest\python\Lib\site-packages\PySide6"
+$keepDll = '^(Qt6(Core|Gui|Widgets|Svg)\.dll|pyside6\.abi3\.dll|msvcp.*\.dll|vcruntime.*\.dll|concrt.*\.dll)$'
+$keepPyd = '^Qt(Core|Gui|Widgets|Svg)\.pyd$'  # QtSvg は matplotlib の Qt 画面で使う
+Get-ChildItem $ps -File | Where-Object {
+    ($_.Extension -eq ".dll" -and $_.Name -notmatch $keepDll) -or
+    ($_.Extension -eq ".pyd" -and $_.Name -notmatch $keepPyd) -or
+    ($_.Extension -in ".exe", ".pyi")
+} | Remove-Item -Force
+foreach ($d in "qml", "translations", "resources", "include", "typesystems", "glue", "metatypes", "doc") {
+    Remove-Item -Recurse -Force (Join-Path $ps $d) -ErrorAction SilentlyContinue
+}
+Get-ChildItem "$ps\plugins" -Directory |
+    Where-Object { $_.Name -notin "platforms", "styles", "imageformats", "iconengines" } |
+    Remove-Item -Recurse -Force
+#  - Pillow の AVIF 対応（PNG/PDF 保存には不要）
+Remove-Item -Force "$dest\python\Lib\site-packages\PIL\_avif*" -ErrorAction SilentlyContinue
+#  - 埋め込み版 Python の SSL・SQLite（アプリは通信も DB も使わない）
+foreach ($f in "libcrypto-3.dll", "libssl-3.dll", "_ssl.pyd", "_hashlib.pyd", "sqlite3.dll", "_sqlite3.pyd") {
+    Remove-Item -Force "$dest\python\$f" -ErrorAction SilentlyContinue
+}
+$mb = [math]::Round(((Get-ChildItem $dest -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
+Write-Host "size after pruning: $mb MB"
+
 # 4. アプリ本体と起動用ファイル
 New-Item -ItemType Directory -Force -Path "$dest\app" | Out-Null
 Copy-Item -Recurse csv_plotter "$dest\app\csv_plotter"

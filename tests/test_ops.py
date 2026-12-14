@@ -20,7 +20,8 @@ SPECIAL = {
 
 def test_operation_names_are_pandas_names():
     for cls in ops.all_operations():
-        if cls.key in ("expression", "to_numeric", "concat"):
+        if cls.key in ("expression", "to_numeric", "to_datetime", "concat"):
+            assert cls.key == "expression" or hasattr(pd, cls.key), cls.key
             continue
         assert hasattr(pd.DataFrame, cls.key), cls.key
 

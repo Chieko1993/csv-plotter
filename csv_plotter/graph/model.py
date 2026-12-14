@@ -17,7 +17,7 @@ import pandas as pd
 
 from csv_plotter import ops
 from csv_plotter.data import load_csv
-from csv_plotter.options import Option
+from csv_plotter.options import Option, resolve
 
 READ_CSV = "read_csv"
 READ_CSV_OPTIONS = (Option("filepath_or_buffer", "filepath_or_buffer (CSV ファイル)",
@@ -192,6 +192,8 @@ class Graph:
                 if not n.enabled:
                     df = inputs[0]
                 else:
+                    # 「先頭の列」などの既定値を実際の列名にしてから計算する
+                    n.opts = resolve(n.options(), n.opts, inputs[0])
                     df = n.op.apply(inputs[0], n.opts, *inputs[1:])
         except GraphError as e:
             self._errors[nid] = str(e)
@@ -231,10 +233,15 @@ class Graph:
                 continue
             src = [f"df{s}" if s is not None else "None" for s in n.inputs]
             lines.append(f"df = {src[0]}.copy()" if src else "df = None")
-            if n.enabled:
-                lines.append(n.op.code(n.opts, None, src[1:]))
-            else:
-                lines.append(f"# (無効) {n.op.code(n.opts, None, src[1:])}")
+            inp = self._cache.get(n.inputs[0]) if n.inputs and n.inputs[0] is not None else None
+            try:
+                code = n.op.code(resolve(n.options(), n.opts, inp), inp, src[1:])
+            except Exception as e:  # 未設定のノードがあっても他のノードは書き出す
+                code = f"# [{n.key} #{i}] 設定が未完成のため省略: {e}"
+                lines.append(code)
+                lines.append(f"{var} = df")
+                continue
+            lines.append(code if n.enabled else f"# (無効) {code}")
             lines.append(f"{var} = df")
         return "\n".join(lines) + "\n"
 

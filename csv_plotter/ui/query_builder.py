@@ -176,6 +176,21 @@ class QueryBuilder(QWidget):
             return self.expr.text()
         return build_grouped_query(self.groups(), self.top_combine.currentData())
 
+    def incomplete_count(self) -> int:
+        """入力しかけ（列はあるが値が空）で、式から外している条件の数。"""
+        from csv_plotter.dataops import is_complete
+        return sum(1 for g in self.groups() for c in g.conditions if not is_complete(c))
+
+    def validate(self) -> str | None:
+        """適用できない（式が作れない）ときはその理由を返す。"""
+        if self.manual.isChecked():
+            return None
+        try:
+            self.expression()
+        except ValueError as e:
+            return str(e)
+        return None
+
     def to_opts(self) -> dict[str, Any]:
         state = {"combine": self.top_combine.currentData(), "manual": self.manual.isChecked(),
                  "groups": [{"combine": g.combine,
@@ -235,14 +250,22 @@ class QueryBuilder(QWidget):
         if df is None:
             self.count.setText("（入力がつながると一致件数を表示します）")
             return
-        expr = self.expression() if not self.manual.isChecked() else self.expr.text()
+        try:
+            expr = self.expression() if not self.manual.isChecked() else self.expr.text()
+        except ValueError as e:  # between に値を1つだけ入れた途中など
+            self.count.setText(f"入力途中: {e}")
+            self.count.setStyleSheet("color: #a60;")
+            return
+        skipped = self.incomplete_count()
+        note = f"（未入力の条件 {skipped} 個は無視）" if skipped and not self.manual.isChecked() else ""
         if not expr.strip():
-            self.count.setText(f"条件なし: 全 {len(df):,} 行")
+            self.count.setText(f"条件なし: 全 {len(df):,} 行{note}")
+            self.count.setStyleSheet("color: #a60;" if note else "")
             return
         try:
             n = len(apply_query(df, expr))
-            self.count.setText(f"一致: {n:,} / {len(df):,} 行")
-            self.count.setStyleSheet("")
+            self.count.setText(f"一致: {n:,} / {len(df):,} 行{note}")
+            self.count.setStyleSheet("color: #a60;" if note else "")
         except Exception as e:  # noqa: BLE001
             self.count.setText(f"式のエラー: {type(e).__name__}: {e}")
             self.count.setStyleSheet("color: #b00;")

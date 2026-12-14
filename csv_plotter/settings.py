@@ -20,6 +20,7 @@ DEFAULTS: dict[str, Any] = {
     "max_points": 100_000,
     "dpi": 200,
     "encoding": "auto",         # auto / utf-8-sig / cp932 / utf-8
+    "parse_dates": True,        # 日時に見える文字の列を自動で日時型にする
     "preview_rows": 200,
     # 描画時間の見積もりを実測で補正する係数（自動で更新）
     "speed_factor": 1.0,

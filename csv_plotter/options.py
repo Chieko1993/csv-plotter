@@ -36,6 +36,7 @@ class Option:
     step: float | None = None
     group: str = "基本"           # ツリー上のフォルダ名
     help: str = ""
+    datetime_ok: bool = False     # numeric_only でも日時の列を候補に入れる（X軸など）
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -54,6 +55,34 @@ class OptionValues:
 
 def defaults(options: Sequence[Option]) -> dict[str, Any]:
     return {o.key: o.default for o in options}
+
+
+def candidate_columns(df, opt: Option) -> list[str]:
+    """その Option で選べる列（数値のみ / 日時も可 を反映）。"""
+    import pandas as pd
+    out = []
+    for c in df.columns:
+        s = df[c]
+        ok = (not opt.numeric_only or pd.api.types.is_numeric_dtype(s)
+              or (opt.datetime_ok and pd.api.types.is_datetime64_any_dtype(s)))
+        if ok:
+            out.append(str(c))
+    return out
+
+
+def resolve(options: Sequence[Option], opts: dict[str, Any], df) -> dict[str, Any]:
+    """保存値の "first"（先頭の列）などを、実際の入力データの列名に置き換える。"""
+    out = dict(opts)
+    for o in options:
+        if o.kind != COLUMNS:
+            continue
+        v = out.get(o.key, o.default)
+        if v == "first":
+            cols = candidate_columns(df, o) if df is not None else []
+            out[o.key] = cols[:1]
+        elif isinstance(v, str):
+            out[o.key] = [v] if v else []
+    return out
 
 
 def autofill(options: Sequence[Option], columns: Sequence[str],

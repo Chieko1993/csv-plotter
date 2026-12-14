@@ -102,3 +102,95 @@ def test_csv_reloaded_when_file_changes(csv):
     pd.DataFrame({"a": [1]}).to_csv(csv, index=False)
     os.utime(csv, (time.time() + 5, time.time() + 5))
     assert len(g.evaluate(s.id)) == 1
+
+
+# ---- テスト報告（ノード）の高優先度 ----
+def _src(tmp_path, df):
+    from csv_plotter.graph.model import Graph
+    p = tmp_path / "s.csv"
+    df.to_csv(p, index=False)
+    g = Graph()
+    s = g.add("read_csv", {"filepath_or_buffer": str(p)})
+    return g, s
+
+
+def test_first_column_default_is_resolved(tmp_path):
+    import pandas as pd
+    g, s = _src(tmp_path, pd.DataFrame({"x": [3, 1, 2], "y": [1, 2, 3]}))
+    for key in ("sort_values", "groupby", "value_counts", "set_index", "astype",
+                "to_numeric", "rolling", "nlargest"):
+        n = g.add(key)
+        g.connect(s.id, n.id)
+        g.evaluate(n.id)                       # KeyError: 'f' にならない
+        assert "f" not in str(g.script(n.id)).split("by=")[-1][:6]
+    n = g.add("sort_values")
+    g.connect(s.id, n.id)
+    assert g.evaluate(n.id)["x"].tolist() == [1, 2, 3]
+    assert g.nodes[n.id].opts["by"] == ["x"]
+
+
+def test_script_skips_unfinished_nodes(tmp_path):
+    import pandas as pd
+    g, s = _src(tmp_path, pd.DataFrame({"x": [1, 2]}))
+    d = g.add("drop", {"columns": []})
+    g.connect(s.id, d.id)
+    q = g.add("iloc", {"start": "abc"})
+    g.connect(s.id, q.id)
+    code = g.script()
+    assert "設定が未完成のため省略" in code
+    assert "pd.read_csv" in code
+
+
+def test_datetime_column_is_parsed_and_usable_as_x(tmp_path):
+    import pandas as pd
+    from csv_plotter import plots
+    from csv_plotter.data import load_csv
+    from csv_plotter.options import candidate_columns
+    p = tmp_path / "t.csv"
+    pd.DataFrame({"時刻": ["2026/12/01 09:00:00", "2026/12/01 09:00:10", "2026/12/01 09:00:20"],
+                  "液面": [1.0, 2.0, 1.5]}).to_csv(p, index=False)
+    df = load_csv(p)
+    assert pd.api.types.is_datetime64_any_dtype(df["時刻"])
+    x = [o for o in plots.get("line").options if o.key == "x"][0]
+    assert "時刻" in candidate_columns(df, x)
+    from csv_plotter.options import defaults
+    from csv_plotter.render import render
+    cls = plots.get("line")
+    render(cls, df, {**defaults(cls.all_options()), "x": "時刻", "ys": ["液面"]})
+
+
+def test_to_datetime_node():
+    import pandas as pd
+    from csv_plotter import ops
+    df = pd.DataFrame({"t": ["2026-12-01 09:00", "x"]})
+    out = ops.get("to_datetime")().apply(df, {"columns": ["t"], "format": "", "errors": "coerce"})
+    assert pd.api.types.is_datetime64_any_dtype(out["t"]) and out["t"].isna().sum() == 1
+
+
+def test_clip_round_abs_only_selected_columns():
+    import pandas as pd
+    from csv_plotter import ops
+    df = pd.DataFrame({"id": [10, 20], "v": [-5.55, 9.0]})
+    out = ops.get("clip")().apply(df, {"columns": ["v"], "lower": "1", "upper": "4"})
+    assert out["id"].tolist() == [10, 20] and out["v"].tolist() == [1, 4]
+    r = ops.get("round")().apply(pd.DataFrame({"id": [1.26], "v": [2.26]}), {"columns": ["v"], "decimals": 1})
+    assert r["id"].tolist() == [1.26] and r["v"].tolist() == [2.3]
+    assert ops.get("abs")().apply(df, {"columns": ["v"]})["v"].tolist() == [5.55, 9.0]
+
+
+def test_concat_axis1_keeps_column_names():
+    import pandas as pd
+    from csv_plotter import ops
+    a = pd.DataFrame({"液面": [1, 2]})
+    b = pd.DataFrame({"液面": [3, 4], "温度": [5, 6]})
+    out = ops.get("concat")().apply(a, {"axis": 1, "ignore_index": True}, b)
+    assert list(out.columns) == ["液面", "液面_2", "温度"]
+
+
+def test_pivot_table_is_flat_for_plots():
+    import pandas as pd
+    from csv_plotter import ops
+    df = pd.DataFrame({"学年": [1, 1, 2, 2], "性別": [1, 2, 1, 2], "満足度": [3, 4, 5, 2]})
+    out = ops.get("pivot_table")().apply(
+        df, {"index": "学年", "columns": "性別", "values": ["満足度"], "aggfunc": "mean"})
+    assert list(out.columns) == ["学年", "満足度_1", "満足度_2"]

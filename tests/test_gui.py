@@ -141,3 +141,28 @@ def test_query_added_first_then_wired(win, csv):
     qb.tree.itemWidget(c, 2).setText("20")
     np_.apply()
     assert win.state.graph.cached(q).index.tolist() == [1, 3]
+
+
+def test_between_partial_value_does_not_raise(win, csv):
+    src = win.load(csv)
+    np_ = win.node_page
+    np_.scene.select(src)
+    q = np_.add_node("query")
+    qb = np_.query
+    c = qb.tree.topLevelItem(0).child(0)
+    qb.tree.itemWidget(c, 1).setCurrentIndex(qb.tree.itemWidget(c, 1).findData("between"))
+    qb.tree.itemWidget(c, 2).setText("5")
+    qb._update_count()                      # ダイアログ（例外）にならない
+    assert "入力途中" in qb.count.text()
+    np_.apply()                             # 未完成なので適用しない
+    assert "未完成" in np_.result.text()
+    assert win.state.graph.nodes[q].opts.get("expr", "") == ""
+
+
+def test_column_nodes_start_without_error(win, csv):
+    src = win.load(csv)
+    np_ = win.node_page
+    np_.scene.select(src)
+    n = np_.add_node("sort_values")
+    df, err = win.state.evaluate(n)
+    assert err is None and df["x"].tolist() == [1, 2, 3, 4]

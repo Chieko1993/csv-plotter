@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel,
                                QWidget)
 
 from csv_plotter import plots
-from csv_plotter.data import numeric_columns
+from csv_plotter.data import datetime_columns, numeric_columns
 from csv_plotter.estimate import estimate, update_speed_factor
 from csv_plotter.render import render, save_figure
 from csv_plotter.settings import settings
@@ -108,8 +108,9 @@ class GraphPage(QWidget):
         df = self.df
         cols = [str(c) for c in df.columns] if df is not None else []
         nums = numeric_columns(df) if df is not None else []
+        dts = [str(c) for c in datetime_columns(df)] if df is not None else []
         self.options.build(settings.apply_option_defaults(self.plot_type().all_options()),
-                           cols, nums)
+                           cols, nums, datetime_columns=dts)
         self._last_opts = None
         self.update_estimate()
 

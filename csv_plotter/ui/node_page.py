@@ -18,7 +18,7 @@ from csv_plotter.ui.pandas_model import PandasModel
 from csv_plotter.ui.query_builder import QueryBuilder
 from csv_plotter.ui.state import AppState
 from csv_plotter.ui.node_editor import NodeScene, NodeView
-from csv_plotter.data import numeric_columns
+from csv_plotter.data import datetime_columns, numeric_columns
 
 MIME = "application/x-csvplotter-node"
 
@@ -236,7 +236,9 @@ class NodePage(QWidget):
             self.query.hide()
             self.options.show()
             self.options.build(n.options(), cols, nums,
-                               values=values if values is not None else n.opts)
+                               values=values if values is not None else n.opts,
+                               datetime_columns=[str(c) for c in datetime_columns(src)]
+                               if src is not None else [])
 
     def _show_result(self, nid):
         if nid is None:
@@ -262,6 +264,10 @@ class NodePage(QWidget):
         if nid is None:
             return
         n = self.state.graph.nodes[nid]
+        if n.key == "query" and (msg := self.query.validate()):
+            self.result.setText(f"⚠ 条件が未完成なので適用していません: {msg}")
+            self.result.setStyleSheet("color: #b00;")
+            return
         opts = self.query.to_opts() if n.key == "query" else self.options.values()
         self.state.graph.set_opts(nid, opts)
         self.scene.items_by_id[nid].update()

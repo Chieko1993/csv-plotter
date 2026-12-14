@@ -61,10 +61,23 @@ class Concat(Operation):
     def apply(self, df, opts, *others):
         if not others or others[0] is None:
             raise ValueError("2つ目の入力をつないでください")
-        return pd.concat([df, others[0]], axis=int(opts.get("axis", 0)),
+        axis = int(opts.get("axis", 0))
+        if axis == 1:
+            # 横に並べるときは列名を残す（ignore_index は列名を番号にしてしまうため使わない）。
+            # 行は位置で合わせ、同じ列名は _2 を付けて区別する
+            a = df.reset_index(drop=True) if opts.get("ignore_index", True) else df
+            b = others[0].reset_index(drop=True) if opts.get("ignore_index", True) else others[0]
+            b = b.rename(columns={c: f"{c}_2" for c in b.columns if c in a.columns})
+            return pd.concat([a, b], axis=1)
+        return pd.concat([df, others[0]], axis=0,
                          ignore_index=bool(opts.get("ignore_index", True)))
 
     def code(self, opts, df=None, others=()):
         other = others[0] if others else "other"
-        return (f"df = pd.concat([df, {other}], axis={int(opts.get('axis', 0))}, "
+        if int(opts.get("axis", 0)) == 1:
+            ri = ".reset_index(drop=True)" if opts.get("ignore_index", True) else ""
+            return (f"b = {other}{ri}\n"
+                    f"b = b.rename(columns={{c: f'{{c}}_2' for c in b.columns if c in df.columns}})\n"
+                    f"df = pd.concat([df{ri}, b], axis=1)")
+        return (f"df = pd.concat([df, {other}], axis=0, "
                 f"ignore_index={bool(opts.get('ignore_index', True))})")
