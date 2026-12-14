@@ -21,8 +21,58 @@ from csv_plotter.options import Option, resolve
 
 READ_CSV = "read_csv"
 NOT_CONNECTED = "入力がつながっていません"
-READ_CSV_OPTIONS = (Option("filepath_or_buffer", "filepath_or_buffer (CSV ファイル)",
-                           "file", default=""),)
+READ_CSV_OPTIONS = (
+    Option("filepath_or_buffer", "filepath_or_buffer (CSV ファイル)", "file", default=""),
+    Option("encoding", "encoding (文字コード, auto=設定ページに従う)", "choice", default="auto",
+           choices=["auto", "utf-8", "utf-8-sig", "cp932", "shift_jis", "euc-jp", "latin-1"],
+           group="細かい設定 (read_csv)"),
+    Option("sep", "sep (区切り文字, 空=カンマ。\\t でタブ)", "text", default="",
+           group="細かい設定 (read_csv)"),
+    Option("header", "header (列名の行番号, -1=列名なし)", "int", default=0, minimum=-1,
+           maximum=1000, group="細かい設定 (read_csv)"),
+    Option("skiprows", "skiprows (先頭から読み飛ばす行数)", "int", default=0, minimum=0,
+           maximum=10**7, group="細かい設定 (read_csv)"),
+    Option("nrows", "nrows (読む行数, 0=全部)", "int", default=0, minimum=0, maximum=10**9,
+           group="細かい設定 (read_csv)"),
+    Option("usecols", "usecols (読む列, カンマ区切り, 空=全部)", "text", default="",
+           group="細かい設定 (read_csv)"),
+    Option("na_values", "na_values (空欄とみなす値, カンマ区切り)", "text", default="",
+           group="細かい設定 (read_csv)"),
+    Option("decimal", "decimal (小数点の文字)", "text", default=".",
+           group="細かい設定 (read_csv)"),
+    Option("thousands", "thousands (桁区切りの文字, 空=なし)", "text", default="",
+           group="細かい設定 (read_csv)"),
+    Option("comment", "comment (この文字以降をコメントとして無視)", "text", default="",
+           group="細かい設定 (read_csv)"),
+    Option("skipinitialspace", "skipinitialspace (区切りの後の空白を無視)", "bool",
+           default=False, group="細かい設定 (read_csv)"),
+)
+
+
+def read_csv_kwargs(opts: dict[str, Any]) -> dict[str, Any]:
+    """read_csv ノードの設定から pd.read_csv の引数（既定値と違うものだけ）を作る。"""
+    kw: dict[str, Any] = {}
+    sep = str(opts.get("sep") or "")
+    if sep:
+        kw["sep"] = "\t" if sep in ("\\t", "tab", "TAB") else sep
+    header = int(opts.get("header", 0) or 0)
+    if header != 0:
+        kw["header"] = None if header < 0 else header
+    for k in ("skiprows", "nrows"):
+        if int(opts.get(k, 0) or 0):
+            kw[k] = int(opts[k])
+    for k in ("usecols", "na_values"):
+        items = [t.strip() for t in str(opts.get(k) or "").split(",") if t.strip()]
+        if items:
+            kw[k] = items
+    if str(opts.get("decimal") or ".") != ".":
+        kw["decimal"] = str(opts["decimal"])
+    for k in ("thousands", "comment"):
+        if str(opts.get(k) or ""):
+            kw[k] = str(opts[k])
+    if opts.get("skipinitialspace"):
+        kw["skipinitialspace"] = True
+    return kw
 
 
 @dataclass
@@ -180,7 +230,8 @@ class Graph:
                 path = n.opts.get("filepath_or_buffer") or ""
                 if not path:
                     raise GraphError("CSV ファイルを選んでください")
-                df = load_csv(path)
+                df = load_csv(path, n.opts.get("encoding") or "auto",
+                              **read_csv_kwargs(n.opts))
             else:
                 inputs = []
                 for i, s in enumerate(n.inputs):
@@ -230,7 +281,11 @@ class Graph:
             n = self.nodes[i]
             var = f"df{i}"
             if n.is_source:
-                lines.append(f"{var} = pd.read_csv({n.opts.get('filepath_or_buffer', '')!r})")
+                kw = read_csv_kwargs(n.opts)
+                if (n.opts.get("encoding") or "auto") != "auto":
+                    kw["encoding"] = n.opts["encoding"]
+                extra = "".join(f", {k}={v!r}" for k, v in kw.items())
+                lines.append(f"{var} = pd.read_csv({n.opts.get('filepath_or_buffer', '')!r}{extra})")
                 continue
             src = [f"df{s}" if s is not None else "None" for s in n.inputs]
             lines.append(f"df = {src[0]}.copy()" if src else "df = None")

@@ -9,7 +9,7 @@ from csv_plotter.ops.base import Operation
 _REGISTRY: dict[str, type[Operation]] = {}
 _discovered = False
 
-CATEGORY_ORDER = ["行の抽出・並べ替え", "列の操作", "欠損値・重複", "集計",
+CATEGORY_ORDER = ["行の抽出・並べ替え", "列の操作", "列・行の演算", "欠損値・重複", "集計",
                   "変形", "計算・窓関数", "結合", "自由記述"]
 
 

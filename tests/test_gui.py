@@ -270,3 +270,112 @@ def test_result_table_tabs_rows_and_stats(win, csv):
     assert np_.preview_model.rowCount() == 4
     np_.result_tabs.setCurrentWidget(np_.stats)
     assert np_.stats_model.rowCount() == 3          # 列ごとに1行
+
+
+def test_node_text_fits_for_every_node_type(win):
+    """全部のノードで、見出し（名前 #番号）が枠に収まり、入力名が本文と重ならない。"""
+    from PySide6.QtGui import QFontMetrics
+    from csv_plotter import ops
+    from csv_plotter.ui.node_editor import HEAD, W, NodeItem
+    np_ = win.node_page
+    tf, _bf, _sf = NodeItem.fonts()
+    fm = QFontMetrics(tf)
+    keys = ["read_csv"] + [c.key for c in ops.all_operations()]
+    for key in keys:
+        nid = np_.add_node(key, select=False)
+        item = np_.scene.items_by_id[nid]
+        n = win.state.graph.nodes[nid]
+        n.id, n.enabled = 999, False                # 番号が3桁・無効でも収まるか
+        assert item.w >= W
+        assert fm.horizontalAdvance(NodeItem.title_text(n)) <= item.w - 18, key
+        n.enabled = True
+        n.id = nid
+        if len(item.in_ports) > 1:
+            assert all(pt.y() > HEAD for pt in item.in_ports), key   # 見出しと重ならない
+        item.update()
+    win.node_page.scene.views()[0].viewport().grab()   # 実際に描いてもエラーにならない
+
+
+def _set_spin(np_, label_prefix, value):
+    tree = np_.options
+    w = [tree.itemWidget(it, 1) for it in _items(tree) if it.text(0).startswith(label_prefix)][0]
+    w.setValue(value)
+
+
+def test_undo_goes_back_one_value_at_a_time(win, csv):
+    src = win.load(csv)
+    np_ = win.node_page
+    np_.scene.select(src)
+    h = np_.add_node("head")
+    _set_spin(np_, "n", 2)
+    np_.apply()
+    _set_spin(np_, "n", 3)
+    np_.apply()
+    _set_spin(np_, "n", 4)          # 適用前の入力も1手として扱う
+    np_.undo()
+    assert win.state.graph.nodes[h].opts["n"] == 3
+    np_.undo()
+    assert win.state.graph.nodes[h].opts["n"] == 2
+    assert np_.current == h          # 選んでいたノードのまま
+    np_.redo()
+    assert win.state.graph.nodes[h].opts["n"] == 3
+
+
+def test_copy_paste_keeps_values_and_links(win, csv):
+    src = win.load(csv)
+    np_ = win.node_page
+    np_.scene.select(src)
+    h = np_.add_node("head")
+    _set_spin(np_, "n", 2)
+    np_.apply()
+    np_.scene.select(h)
+    np_.copy_nodes()
+    np_.paste_nodes()
+    new = max(win.state.graph.nodes)
+    assert new != h
+    assert win.state.graph.nodes[new].opts["n"] == 2
+    assert win.state.graph.nodes[new].inputs == [src]
+    assert len(win.state.evaluate(new)[0]) == 2
+    np_.scene.select(new)
+    np_.duplicate()
+    assert win.state.graph.nodes[max(win.state.graph.nodes)].opts["n"] == 2
+
+
+def test_expression_bookmarks(win, csv):
+    """自由記述の式をお気に入りに登録して、別のノードで呼び出せる。"""
+    from csv_plotter.ui import bookmarks
+    src = win.load(csv)
+    np_ = win.node_page
+    e = np_.add_node("eval")
+    win.state.graph.connect(src, e, 0)
+    np_._node_selected(e)
+    bar = np_.bookmarks
+    assert not bar.isHidden() and not bar.use_btn.isEnabled()
+    np_._use_bookmark("z = x * y")            # 式を入れて計算（お気に入りから使うのと同じ）
+    assert win.state.graph.nodes[e].opts["expr"] == "z = x * y"
+    assert bar.add_current()
+    assert bookmarks.load("eval")[0] == "z = x * y"
+    # 別の eval ノードで呼び出す
+    e2 = np_.add_node("eval")
+    win.state.graph.connect(src, e2, 0)
+    np_._node_selected(e2)
+    assert bar.combo.currentData() == "z = x * y"
+    bar.use_btn.click()
+    df, err = win.state.evaluate(e2)
+    assert err is None and df["z"].tolist() == [10, 40, 90, 80]
+    # query は query の一覧だけ（eval の式は出ない）
+    q = np_.add_node("query")
+    win.state.graph.connect(src, q, 0)
+    np_._node_selected(q)
+    assert "z = x * y" not in [bar.combo.itemData(i) for i in range(bar.combo.count())]
+    np_._use_bookmark("x > 2")
+    assert bar.add_current() and bookmarks.load("query")[0] == "x > 2"
+    df, err = win.state.evaluate(q)
+    assert err is None and df["x"].tolist() == [3, 4]
+    # 削除
+    np_._node_selected(e2)
+    bar.del_btn.click()
+    assert "z = x * y" not in bookmarks.load("eval")
+    # read_csv などでは表示しない
+    np_._node_selected(src)
+    assert bar.isHidden()

@@ -101,12 +101,17 @@ class AsType(Operation):
         Option("columns", "変換する列", "columns", default="first"),
         Option("dtype", "dtype", "choice", default="float64",
                choices=["float64", "float32", "int64", "Int64", "string", "category",
-                        "bool", "datetime64[ns]"]),
+                        "bool", "datetime64[ns]", "str"]),
+        Option("errors", "errors (raise=変換できなければエラー / ignore=元のまま)", "choice",
+               default="raise", choices=["raise", "ignore"], group="細かい設定"),
     )
 
     def kwargs(self, df, opts):
         self.require(opts, "columns")
-        return {"dtype": {c: opts.get("dtype", "float64") for c in opts["columns"]}}
+        kw = {"dtype": {c: opts.get("dtype", "float64") for c in opts["columns"]}}
+        if opts.get("errors", "raise") != "raise":
+            kw["errors"] = opts["errors"]
+        return kw
 
 
 @register
@@ -161,11 +166,19 @@ class ToDatetime(Operation):
     options = (Option("columns", "変換する列", "columns", default="first"),
                Option("format", "format (空=自動。例: %Y/%m/%d %H:%M:%S)", "text", default=""),
                Option("errors", "errors", "choice", default="coerce",
-                      choices=["coerce", "raise"]))
+                      choices=["coerce", "raise"]),
+               Option("dayfirst", "dayfirst (01/02 を 2月1日と読む)", "bool", default=False,
+                      group="細かい設定"))
 
     def apply(self, df, opts, *others):
         self.require(opts, "columns")
         df = df.copy()
+        if opts.get("dayfirst"):
+            fmt = str(opts.get("format") or "").strip() or "mixed"
+            for c in opts["columns"]:
+                df[c] = pd.to_datetime(df[c], format=fmt, dayfirst=True,
+                                       errors=opts.get("errors", "coerce"))
+            return df
         fmt = str(opts.get("format") or "").strip()
         for c in opts["columns"]:
             if fmt:
@@ -181,7 +194,9 @@ class ToDatetime(Operation):
         fmt = str(opts.get("format") or "").strip() or "mixed"
         return "\n".join(
             f"df[{py(c)}] = pd.to_datetime(df[{py(c)}], format={py(fmt)}, "
-            f"errors={py(opts.get('errors', 'coerce'))})" for c in opts.get("columns") or [])
+            f"errors={py(opts.get('errors', 'coerce'))}"
+            + (", dayfirst=True" if opts.get("dayfirst") else "") + ")"
+            for c in opts.get("columns") or [])
 
 
 @register
@@ -193,19 +208,28 @@ class ToNumeric(Operation):
     summary = "文字の列を数値に（変換できない値は空欄に）"
     options = (Option("columns", "変換する列", "columns", default="first"),
                Option("errors", "errors", "choice", default="coerce",
-                      choices=["coerce", "raise"]))
+                      choices=["coerce", "raise"]),
+               Option("downcast", "downcast (小さい型にしてメモリを減らす)", "choice",
+                      default="(なし)", choices=["(なし)", "integer", "signed", "unsigned",
+                                                "float"], group="細かい設定"))
+
+    def _kw(self, opts):
+        kw = {"errors": opts.get("errors", "coerce")}
+        if opts.get("downcast") not in (None, "", "(なし)"):
+            kw["downcast"] = opts["downcast"]
+        return kw
 
     def apply(self, df, opts, *others):
         self.require(opts, "columns")
         df = df.copy()
         for c in opts["columns"]:
-            df[c] = pd.to_numeric(df[c], errors=opts.get("errors", "coerce"))
+            df[c] = pd.to_numeric(df[c], **self._kw(opts))
         return df
 
     def code(self, opts, df=None, others=()):
         cols = py(list(opts.get("columns") or []))
-        return (f"df[{cols}] = df[{cols}].apply(pd.to_numeric, "
-                f"errors={py(opts.get('errors', 'coerce'))})")
+        args = ", ".join(f"{k}={py(v)}" for k, v in self._kw(opts).items())
+        return f"df[{cols}] = df[{cols}].apply(pd.to_numeric, {args})"
 
 
 @register

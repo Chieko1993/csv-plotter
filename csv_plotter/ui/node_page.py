@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel, QLi
 
 from csv_plotter import ops
 from csv_plotter.graph.model import NOT_CONNECTED, READ_CSV
+from csv_plotter.ui.bookmarks import BookmarkBar
 from csv_plotter.ui.options_tree import OptionsTree
 from csv_plotter.ui.pandas_model import PandasModel
 from csv_plotter.ui.query_builder import QueryBuilder
@@ -22,6 +23,11 @@ from csv_plotter.data import datetime_columns, numeric_columns
 
 MIME = "application/x-csvplotter-node"
 
+
+
+def _without_pos(snap: dict) -> list:
+    """位置の移動だけの違いは「1手」に数えない。"""
+    return [{k: v for k, v in d.items() if k != "pos"} for d in snap.get("nodes", [])]
 
 
 def _same(a, b) -> bool:
@@ -117,6 +123,9 @@ class NodePage(QWidget):
         bar = QHBoxLayout()
         for text, slot in (("全体を表示", lambda: self.view.fit()),
                            ("元に戻す (Ctrl+Z)", self.undo),
+                           ("やり直す (Ctrl+Y)", self.redo),
+                           ("コピー (Ctrl+C)", self.copy_nodes),
+                           ("貼り付け (Ctrl+V)", self.paste_nodes),
                            ("複製 (Ctrl+D)", self.duplicate),
                            ("選択を削除 (Delete)", lambda: self.scene.delete_selected()),
                            ("pandas コードをコピー", self.copy_code)):
@@ -153,6 +162,10 @@ class NodePage(QWidget):
         self.query = QueryBuilder()
         sv.addWidget(self.options, 1)
         sv.addWidget(self.query, 1)
+        self.bookmarks = BookmarkBar(self._current_expr)
+        self.bookmarks.use.connect(self._use_bookmark)
+        self.bookmarks.hide()
+        sv.addWidget(self.bookmarks)
         row = QHBoxLayout()
         self.enabled = QCheckBox("有効")
         self.enabled.setToolTip("オフにすると、この操作を飛ばして入力をそのまま通します")
@@ -197,8 +210,15 @@ class NodePage(QWidget):
         self._last = self.state.graph.to_dict()
         self._restoring = False
         self.state.graph_changed.connect(self._record)
-        for key, slot in ((QKeySequence.Undo, self.undo), ("Ctrl+D", self.duplicate)):
-            sc = QShortcut(QKeySequence(key), self)
+        self._redo: list[dict] = []
+        self._clipboard: dict | None = None
+        # ノード図にフォーカスがあるときだけ効かせる（設定欄の文字入力の Ctrl+Z / Ctrl+C は
+        # その欄の取り消し・コピーとして動く）
+        for key, slot in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
+                          ("Ctrl+Shift+Z", self.redo), (QKeySequence.Copy, self.copy_nodes),
+                          (QKeySequence.Paste, self.paste_nodes), ("Ctrl+D", self.duplicate)):
+            sc = QShortcut(QKeySequence(key), self.view)
+            sc.setContext(Qt.WidgetWithChildrenShortcut)
             sc.activated.connect(slot)
 
     # ---------- 元に戻す / 複製 ----------
@@ -206,50 +226,106 @@ class NodePage(QWidget):
         if self._restoring:
             return
         snap = self.state.graph.to_dict()
-        if snap != self._last:
+        if _without_pos(snap) != _without_pos(self._last):
             self._undo.append(self._last)
-            del self._undo[:-50]
-            self._last = snap
+            del self._undo[:-100]
+            self._redo.clear()
+        self._last = snap
 
-    def undo(self):
-        if not self._undo:
-            self.msg.setText("これ以上は戻せません")
-            return
+    def _restore(self, snap: dict):
+        """スナップショットに戻す。選んでいたノードが残っていれば、選んだまま設定欄も戻す。"""
         from csv_plotter.graph.model import Graph
-        snap = self._undo.pop()
+        keep = self.current
         self._restoring = True
         try:
+            self.current = None
             self.state.set_graph(Graph.from_dict(snap))
             self.scene.set_graph(self.state.graph)
             self.refresh_status()
-            self.current = None
-            self._show_settings(None)
-            self._show_result(None)
+            if keep in self.state.graph.nodes:
+                self.scene.select(keep)
+                self.current = keep
+                self._show_settings(keep)
+                self._show_result(keep)
+            else:
+                self._show_settings(None)
+                self._show_result(None)
         finally:
             self._restoring = False
         self._last = snap
-        self.msg.setText("1つ前の状態に戻しました")
+
+    def undo(self):
+        """直前の1手（設定の変更・ノードの追加/削除/接続）だけを取り消す。"""
+        self.commit_pending()   # 適用前の入力も「1手」として残してから戻す
+        if not self._undo:
+            self.msg.setText("これ以上は戻せません")
+            return
+        self._redo.append(self._last)
+        self._restore(self._undo.pop())
+        self.msg.setText("1つ前の状態に戻しました（Ctrl+Y でやり直し）")
+
+    def redo(self):
+        if not self._redo:
+            self.msg.setText("やり直せる操作はありません")
+            return
+        self._undo.append(self._last)
+        self._restore(self._redo.pop())
+        self.msg.setText("やり直しました")
+
+    # ---------- コピー / 貼り付け ----------
+    def copy_nodes(self):
+        """選んだノードを、設定値と（選んだノード同士の）線ごとコピーする。"""
+        self.commit_pending()
+        ids = [i.nid for i in self.scene.selectedItems() if hasattr(i, "nid")]
+        if not ids:
+            return
+        g = self.state.graph
+        import copy
+        self._clipboard = {"nodes": [
+            {"id": i, "key": g.nodes[i].key, "opts": copy.deepcopy(g.nodes[i].opts),
+             "inputs": list(g.nodes[i].inputs), "pos": tuple(g.nodes[i].pos),
+             "enabled": g.nodes[i].enabled} for i in ids]}
+        self.msg.setText(f"{len(ids)} 個のノードをコピーしました")
+
+    def paste_nodes(self):
+        if not self._clipboard:
+            return
+        import copy
+        from PySide6.QtCore import QPointF
+        g = self.state.graph
+        mapping = {}
+        items = self._clipboard["nodes"]
+        for d in items:
+            new = self.scene.add_node(d["key"], QPointF(d["pos"][0] + 40, d["pos"][1] + 100),
+                                      opts=copy.deepcopy(d["opts"]), auto_connect=False)
+            g.nodes[new].enabled = d["enabled"]
+            mapping[d["id"]] = new
+        for d in items:   # コピーしたノード同士の線はそのまま、外からの入力も元の入力につなぐ
+            for port, s in enumerate(d["inputs"]):
+                src = mapping.get(s, s)
+                if src is not None and src in g.nodes and port < g.nodes[mapping[d["id"]]].n_inputs:
+                    try:
+                        g.connect(src, mapping[d["id"]], port)
+                    except Exception:  # noqa: BLE001
+                        pass
+        # 次の貼り付けはさらにずらす
+        for d in items:
+            d["pos"] = (d["pos"][0] + 40, d["pos"][1] + 100)
+        self.scene._rebuild_edges()
+        self.scene.clearSelection()
+        for new in mapping.values():
+            self.scene.items_by_id[new].setSelected(True)
+        self.scene.graph_changed.emit()
+        self.refresh_status()
+        self.msg.setText(f"{len(mapping)} 個のノードを貼り付けました（設定値もそのまま）")
 
     def duplicate(self):
-        nid = self.scene.selected_node()
-        if nid is None:
-            return
-        self.commit_pending()
-        n = self.state.graph.nodes[nid]
-        if n.key == READ_CSV:
-            new = self.scene.add_node(READ_CSV, opts=dict(n.opts), auto_connect=False)
-        else:
-            import copy
-            sel_pos = self.scene.items_by_id[nid].pos()
-            from PySide6.QtCore import QPointF
-            new = self.scene.add_node(n.key, QPointF(sel_pos.x() + 30, sel_pos.y() + 90),
-                                      opts=copy.deepcopy(n.opts), auto_connect=False)
-            for port, s in enumerate(n.inputs):
-                if s is not None:
-                    self.state.graph.connect(s, new, port)
-            self.scene._rebuild_edges()
-            self.scene.graph_changed.emit()
-        self.scene.select(new)
+        """選んだノードを設定値ごと複製する（入力の線も同じところにつなぐ）。"""
+        saved = self._clipboard
+        self.copy_nodes()
+        if self._clipboard is not saved:
+            self.paste_nodes()
+        self._clipboard = saved
 
     # ---------- グラフ全体 ----------
     def reload_graph(self):
@@ -371,8 +447,10 @@ class NodePage(QWidget):
             self.options.clear()
             self.query.hide()
             self.options.show()
+            self.bookmarks.set_key("")
             return
         n = self.state.graph.nodes[nid]
+        self.bookmarks.set_key(n.key)
         self.title.setText(f"{n.key}  #{nid}")
         self.summary.setText("CSV を読み込みます" if n.is_source else ops.get(n.key).summary)
         self.enabled.blockSignals(True)
@@ -460,6 +538,27 @@ class NodePage(QWidget):
         self._show_result(nid)
         if n.is_source:
             self._show_settings(nid)
+
+    # ---------- 式のお気に入り ----------
+    def _current_expr(self) -> str:
+        nid = self.current
+        if nid is None or nid not in self.state.graph.nodes:
+            return ""
+        if self.state.graph.nodes[nid].key == "query":
+            return self.query.to_opts().get("expr", "")
+        return str(self.options.values().get("expr") or "")
+
+    def _use_bookmark(self, expr: str):
+        nid = self.current
+        if nid is None:
+            return
+        n = self.state.graph.nodes[nid]
+        if n.key == "query":
+            vals = {"expr": expr, "builder": {"manual": True, "groups": []}}
+        else:
+            vals = {**n.opts, **self.options.values(), "expr": expr}
+        self._show_settings(nid, vals)
+        self.apply()
 
     def _toggle_enabled(self, on: bool):
         if self.current is not None:
