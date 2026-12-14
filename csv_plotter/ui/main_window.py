@@ -7,7 +7,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolb
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDockWidget,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDockWidget,
                                QFileDialog, QLabel, QMainWindow, QMenu,
                                QMessageBox, QPushButton, QSplitter, QTableView,
                                QTabWidget, QTreeWidget, QTreeWidgetItem,
@@ -20,6 +20,18 @@ from csv_plotter.render import render, save_figure
 from csv_plotter.ui.data_panel import DataPanel
 from csv_plotter.ui.options_tree import OptionsTree
 from csv_plotter.ui.pandas_model import PandasModel
+
+
+class busy:
+    """重い処理の間だけマウスカーソルを砂時計にする。"""
+
+    def __enter__(self):
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        QApplication.processEvents()
+
+    def __exit__(self, *exc):
+        QApplication.restoreOverrideCursor()
+        return False
 
 
 class MainWindow(QMainWindow):
@@ -134,7 +146,8 @@ class MainWindow(QMainWindow):
 
     def load(self, path: str | Path):
         try:
-            df = load_csv(path)
+            with busy():
+                df = load_csv(path)
         except Exception as e:  # noqa: BLE001 - GUI にそのまま出す
             QMessageBox.critical(self, "読み込みエラー", str(e))
             return
@@ -197,8 +210,9 @@ class MainWindow(QMainWindow):
             return
         cls = self.current_plot_type()
         try:
-            fig = render(cls, self.view_df, self.options_tree.values(),
-                         None if cls.figure_level else self.figure)
+            with busy():
+                fig = render(cls, self.view_df, self.options_tree.values(),
+                             None if cls.figure_level else self.figure)
         except Exception as e:  # noqa: BLE001
             QMessageBox.critical(self, "描画エラー", f"{type(e).__name__}: {e}")
             return
@@ -215,8 +229,10 @@ class MainWindow(QMainWindow):
             return
         if Path(path).suffix.lower() not in (".png", ".pdf"):
             path += ".pdf" if "PDF" in flt else ".png"
+        o = self.options_tree.values()
+        size = (o.get("save_width", 0) or 0, o.get("save_height", 0) or 0)
         try:
-            save_figure(self.figure, path)
+            save_figure(self.figure, path, dpi=int(o.get("dpi", 200) or 200), size=size)
         except Exception as e:  # noqa: BLE001
             QMessageBox.critical(self, "保存エラー", str(e))
             return
