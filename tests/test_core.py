@@ -4,7 +4,7 @@ import pytest
 
 from csv_plotter import plots
 from csv_plotter.data import load_csv, numeric_columns
-from csv_plotter.options import autofill
+from csv_plotter.options import autofill, defaults
 from csv_plotter.render import render, save_figure
 
 
@@ -409,3 +409,24 @@ def test_multi_scatter_colormap_layers_share_range():
     cols = [c for c in fig.axes[0].collections if c.get_array() is not None]
     assert len(cols) == 2 and cols[0].get_clim() == cols[1].get_clim()
     assert len(fig.axes) == 2      # カラーバーは1つだけ
+
+
+def test_trend_date_format_and_points_only():
+    import matplotlib.dates as mdates
+    from csv_plotter.plots import get
+    from csv_plotter.render import render
+    t = pd.date_range("2026-11-08 08:00", periods=200, freq="47min")
+    df = pd.DataFrame({"t": t, "a": np.arange(200.0)})
+    cls = get("line")
+    for fmt, want in (("日付のみ", "%Y-%m-%d"), ("時刻のみ", "%H:%M"),
+                      ("日付と時刻", "%Y-%m-%d\n%H:%M")):
+        o = defaults(cls.all_options()) | {"x": "t", "ys": ["a"], "date_format": fmt}
+        f = render(cls, df, o)
+        formatter = f.axes[0].xaxis.get_major_formatter()
+        assert isinstance(formatter, mdates.DateFormatter) and formatter.fmt == want
+    o = defaults(cls.all_options()) | {"x": "t", "ys": ["a"], "date_format": "時刻のみ", "date_seconds": True,
+                          "style": "点だけ"}
+    ax = render(cls, df, o).axes[0]
+    assert ax.xaxis.get_major_formatter().fmt == "%H:%M:%S"
+    line = ax.get_lines()[0]
+    assert line.get_linewidth() == 0 and line.get_marker() == "o"

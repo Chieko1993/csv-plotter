@@ -74,6 +74,44 @@ def apply_fonts(fig, opts: dict[str, Any]) -> bool:
         if yt:
             ax.tick_params(axis="y", labelrotation=yt)
     return True
+# 日時の目盛りの表示形式（None = 自動で省略する ConciseDateFormatter）
+DATE_FORMATS: dict[str, str | None] = {
+    "自動": None,
+    "日付のみ": "%Y-%m-%d",
+    "時刻のみ": "%H:%M",
+    "日付と時刻": "%Y-%m-%d\n%H:%M",
+}
+
+
+def date_formatter(opts: dict[str, Any], locator=None):
+    """設定に合わせた日時の目盛りの書式を返す。"""
+    import matplotlib.dates as mdates
+    fmt = DATE_FORMATS.get(opts.get("date_format", "自動") or "自動")
+    if fmt is None:
+        return mdates.ConciseDateFormatter(locator or mdates.AutoDateLocator(),
+                                           show_offset=True)
+    if opts.get("date_seconds") and "%H:%M" in fmt:
+        fmt = fmt.replace("%H:%M", "%H:%M:%S")
+    return mdates.DateFormatter(fmt)
+
+
+def _fit_date_locator(ax: Axes, p: str, fmt: str):
+    """「日付のみ」「時刻のみ」のとき、同じ文字の目盛りが並ばないように間隔を選ぶ。"""
+    import matplotlib.dates as mdates
+    lo, hi = ax.get_xlim() if p == "x" else ax.get_ylim()
+    days = abs(hi - lo)
+    if fmt == "日付のみ":
+        step = next((d for d in (1, 2, 3, 7, 14) if days / d <= 10), None)
+        return mdates.DayLocator(interval=step) if step else None
+    if fmt == "時刻のみ":
+        hours = days * 24
+        step = next((h for h in (1, 2, 3, 4, 6, 12) if hours / h <= 10), 12)
+        if hours < 3:
+            return None   # 短い範囲は自動（分単位）に任せる
+        return mdates.HourLocator(interval=step)
+    return None
+
+
 AXIS_OPTIONS: tuple[Option, ...] = (
     Option("xlabel", "X軸ラベル (空=列名)", "text", default="", group="軸"),
     Option("ylabel", "Y軸ラベル (空=列名)", "text", default="", group="軸"),
@@ -83,6 +121,10 @@ AXIS_OPTIONS: tuple[Option, ...] = (
     Option("xmax", "X最大 (空=自動)", "text", default="", group="軸"),
     Option("ymin", "Y最小 (空=自動)", "text", default="", group="軸"),
     Option("ymax", "Y最大 (空=自動)", "text", default="", group="軸"),
+    Option("date_format", "日時の目盛りの表示", "choice", default="自動",
+           choices=list(DATE_FORMATS), group="軸",
+           help="日時の列を軸にしたときの目盛りの文字です。自動は間隔に合わせて省略します"),
+    Option("date_seconds", "日時の目盛りに秒も表示", "bool", default=False, group="軸"),
     Option("xticks", "X: 目盛り（数値）の数 (0=自動)", "int", default=0, minimum=0, maximum=100,
            group="目盛り・グリッド線",
            help="おおよその数です。きりのいい値になるよう少し増減します"),
@@ -127,9 +169,16 @@ def apply_ticks(ax: Axes, opts: dict[str, Any]) -> None:
                 raise ValueError(f"{p.upper()}軸は日時なので、目盛りの間隔は使えません。"
                                  "目盛りの数で指定してください")
             if n:
-                loc = mdates.AutoDateLocator(minticks=max(1, n - 1), maxticks=n + 1)
+                axis.set_major_locator(
+                    mdates.AutoDateLocator(minticks=max(1, n - 1), maxticks=n + 1))
+            loc = axis.get_major_locator()
+            if not isinstance(loc, mdates.DateLocator):
+                loc = mdates.AutoDateLocator()
                 axis.set_major_locator(loc)
-                axis.set_major_formatter(mdates.ConciseDateFormatter(loc))
+            if not n:
+                loc = _fit_date_locator(ax, p, opts.get("date_format", "自動")) or loc
+                axis.set_major_locator(loc)
+            axis.set_major_formatter(date_formatter(opts, loc))
         elif not is_log:
             if step is not None:
                 lo, hi = (ax.get_xlim() if p == "x" else ax.get_ylim())

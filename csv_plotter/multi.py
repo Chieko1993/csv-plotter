@@ -21,7 +21,7 @@ KINDS = {"scatter": "散布図", "line": "トレンド (折れ線)", "hist": "�
 #: X 軸を使う種類（ヒストグラム・箱ひげは「値の列」だけ）
 USES_X = {"scatter", "line"}
 MARKERS = {"なし": "", "●": "o", "■": "s", "▲": "^", "◆": "D", "×": "x", "＋": "+"}
-LINESTYLES = {"実線": "-", "破線": "--", "点線": ":", "一点鎖線": "-."}
+LINESTYLES = {"実線": "-", "破線": "--", "点線": ":", "一点鎖線": "-.", "なし (点だけ)": "none"}
 
 
 @dataclass
@@ -191,7 +191,8 @@ def render_layers(kind: str, items: list[tuple[Layer, str, pd.DataFrame]],
                                rasterized=len(p.df) > 5000, edgecolors="none")
             else:
                 target.plot(p.df[p.layer.x], p.df[p.layer.y], color=p.color,
-                            linewidth=p.layer.width, alpha=p.layer.alpha, marker=m or None,
+                            linewidth=p.layer.width, alpha=p.layer.alpha,
+                            marker=m or ("o" if LINESTYLES.get(p.layer.linestyle) == "none" else None),
                             markersize=4, linestyle=LINESTYLES.get(p.layer.linestyle, "-"),
                             label=lab)
         xs = {p.layer.x for p in layers}
