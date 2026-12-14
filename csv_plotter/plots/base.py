@@ -96,9 +96,10 @@ def date_format_for(values: pd.Series, opts: dict[str, Any] | None) -> str:
     choice = opts.get("date_format") or "自動"
     fmt = DATE_FORMATS.get(choice)
     v = pd.to_datetime(pd.Series(values).dropna())
-    # 秒まで出すのは、秒の値があって、全体が2時間以内のとき（それより長いと目盛りは分や日の区切りになる）
+    # 秒まで出すのは、秒の値があって、全体が10分以内のとき（それより長いと目盛りは分の区切りになり、
+    # 「09:15:00」の :00 が並ぶだけで横に長くなる）
     span = (v.max() - v.min()) if len(v) else pd.Timedelta(0)
-    has_sec = (bool(len(v)) and span <= pd.Timedelta(hours=2)
+    has_sec = (bool(len(v)) and span <= pd.Timedelta(minutes=10)
                and bool(((v.dt.second != 0) | (v.dt.microsecond != 0)).any()))
     if fmt is None:   # 自動
         midnight = bool(len(v)) and bool((v == v.dt.normalize()).all())
@@ -144,7 +145,7 @@ def set_date_format(ax: Axes, which: str, values: pd.Series,
     axis._csv_date_fmt = fmt
     # 日付と時刻の両方を出すと横に長いので、X 軸は斜めにして重ならないようにする
     # （「X目盛りの角度」を指定したときはそちらが優先）
-    long = has_time and any(k in fmt for k in ("%d", "%m", "%y", "%Y", "%b"))
+    long = has_time and any(k in fmt for k in ("%d", "%m", "%y", "%Y", "%b", "%S"))
     if which == "x" and long and not float((opts or {}).get("xtick_rotation", 0) or 0):
         ax.tick_params(axis="x", labelrotation=30)
         for t in ax.get_xticklabels():

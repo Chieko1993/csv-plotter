@@ -62,6 +62,11 @@ Get-ChildItem "$ps\plugins" -Directory |
     Remove-Item -Recurse -Force
 #  - Pillow の AVIF 対応（PNG/PDF 保存には不要）
 Remove-Item -Force "$dest\python\Lib\site-packages\PIL\_avif*" -ErrorAction SilentlyContinue
+# matplotlib の使わないデータ（サンプルデータ・明朝体 DejaVu Serif・TeX 風の cm フォント）
+$mpl = "$dest\python\Lib\site-packages\matplotlib\mpl-data"
+Remove-Item -Recurse -Force "$mpl\sample_data" -ErrorAction SilentlyContinue
+Get-ChildItem "$mpl\fonts\ttf" -Include "DejaVuSerif*","DejaVuSansDisplay.ttf","cm*.ttf" -Recurse |
+    Remove-Item -Force
 #  - 埋め込み版 Python の SSL・SQLite（アプリは通信も DB も使わない）
 foreach ($f in "libcrypto-3.dll", "libssl-3.dll", "_ssl.pyd", "_hashlib.pyd", "sqlite3.dll", "_sqlite3.pyd") {
     Remove-Item -Force "$dest\python\$f" -ErrorAction SilentlyContinue
@@ -76,6 +81,9 @@ Get-ChildItem "$dest\app" -Recurse -Directory -Filter "__pycache__" | Remove-Ite
 Copy-Item packaging\CSVPlotter.bat "$dest\CSVPlotter.bat"
 Copy-Item packaging\CSVPlotter_debug.bat "$dest\CSVPlotter_debug.bat"
 Copy-Item docs\GUIDE.md "$dest\GUIDE.md"
+Copy-Item docs\QuickStart.pdf "$dest\QuickStart.pdf"
+New-Item -ItemType Directory -Force "$dest\samples" | Out-Null
+Copy-Item samples\sample_timeseries.csv "$dest\samples\sample_timeseries.csv"
 Copy-Item LICENSE "$dest\LICENSE.txt" -ErrorAction SilentlyContinue
 
 # 5. zip

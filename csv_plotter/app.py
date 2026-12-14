@@ -127,6 +127,17 @@ def smoke_test(win) -> int:
         fig = render(cls, df, autofill(cls.all_options(), list(df.columns), list(df.columns)))
         save_figure(fig, out / f"{cls.key}.png")   # 軽くした配布物でも保存できるか
         save_figure(fig, out / f"{cls.key}.pdf")
+    # 対数軸（目盛りが数式 10^2 の形）と、日本語・記号の入った文字も保存できるか
+    sc = plots.get("scatter")
+    o = autofill(sc.all_options(), list(df.columns), list(df.columns))
+    fig = render(sc, df.abs() + 0.1, {**o, "logx": True, "logy": True,
+                                      "title": "温度 R² $x^2$ ±℃"})
+    save_figure(fig, out / "log.png")
+    save_figure(fig, out / "log.pdf")
+    # 使用例が全ノードで動くか
+    from csv_plotter.ops.examples import EXAMPLES, run
+    for key in EXAMPLES:
+        run(key)
     from csv_plotter import multi
     from csv_plotter.options import defaults
     for kind in multi.KINDS:   # 複数グラフも全種類
