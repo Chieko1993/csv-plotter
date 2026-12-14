@@ -149,14 +149,25 @@ class Sample(Operation):
                maximum=1, step=0.05),
         Option("random_state", "random_state (乱数の種)", "int", default=0, minimum=0,
                maximum=2**31 - 1),
+        Option("replace", "replace (同じ行を何度も選んでよい)", "bool", default=False,
+               group="細かい設定"),
+        Option("weights", "weights (この列の値が大きい行ほど選ばれやすい)", "column",
+               optional=True, numeric_only=True, group="細かい設定"),
+        Option("ignore_index", "ignore_index (行番号を振り直す)", "bool", default=False,
+               group="細かい設定"),
     )
 
     def kwargs(self, df, opts):
         n = int(opts.get("n", 0) or 0)
         kw = {"n": n} if n else {"frac": float(opts.get("frac", 0.1))}
-        if kw.get("n", 0) > len(df) > 0:
+        if kw.get("n", 0) > len(df) > 0 and not opts.get("replace"):
             kw["n"] = len(df)
         kw["random_state"] = int(opts.get("random_state", 0))
+        for k in ("replace", "ignore_index"):
+            if opts.get(k):
+                kw[k] = True
+        if opts.get("weights"):
+            kw["weights"] = opts["weights"]
         return kw
 
 
@@ -171,12 +182,22 @@ class SortValues(Operation):
         Option("ascending", "ascending (昇順)", "bool", default=True),
         Option("na_position", "na_position (空欄の位置)", "choice", default="last",
                choices=["last", "first"]),
+        Option("kind", "kind (並べ替えの方法。stable=同じ値の順番を保つ)", "choice",
+               default="quicksort", choices=["quicksort", "mergesort", "heapsort", "stable"],
+               group="細かい設定"),
+        Option("ignore_index", "ignore_index (行番号を振り直す)", "bool", default=False,
+               group="細かい設定"),
     )
 
     def kwargs(self, df, opts):
         self.require(opts, "by")
-        return {"by": list(opts["by"]), "ascending": bool(opts.get("ascending", True)),
-                "na_position": opts.get("na_position", "last")}
+        kw = {"by": list(opts["by"]), "ascending": bool(opts.get("ascending", True)),
+              "na_position": opts.get("na_position", "last")}
+        if opts.get("kind", "quicksort") != "quicksort":
+            kw["kind"] = opts["kind"]
+        if opts.get("ignore_index"):
+            kw["ignore_index"] = True
+        return kw
 
 
 @register
@@ -185,10 +206,23 @@ class SortIndex(Operation):
     category = CAT
     order = 41
     summary = "インデックスで並べ替え"
-    options = (Option("ascending", "ascending (昇順)", "bool", default=True),)
+    options = (Option("ascending", "ascending (昇順)", "bool", default=True),
+               Option("axis", "axis (index=行を並べ替え / columns=列名で列を並べ替え)", "choice",
+                      default="index", choices=["index", "columns"]),
+               Option("na_position", "na_position (空欄の位置)", "choice", default="last",
+                      choices=["last", "first"], group="細かい設定"),
+               Option("ignore_index", "ignore_index (行番号を振り直す)", "bool", default=False,
+                      group="細かい設定"))
 
     def kwargs(self, df, opts):
-        return {"ascending": bool(opts.get("ascending", True))}
+        kw = {"ascending": bool(opts.get("ascending", True))}
+        if opts.get("axis", "index") != "index":
+            kw["axis"] = opts["axis"]
+        if opts.get("na_position", "last") != "last":
+            kw["na_position"] = opts["na_position"]
+        if opts.get("ignore_index"):
+            kw["ignore_index"] = True
+        return kw
 
 
 @register
@@ -200,11 +234,14 @@ class NLargest(Operation):
     options = (
         Option("n", "n", "int", default=10, minimum=1, maximum=10**9),
         Option("columns", "columns", "columns", default="first", numeric_only=True),
+        Option("keep", "keep (同じ値が並んだとき: first/last=どちらを残す, all=全部残す)",
+               "choice", default="first", choices=["first", "last", "all"]),
     )
 
     def kwargs(self, df, opts):
         self.require(opts, "columns")
-        return {"n": int(opts.get("n", 10)), "columns": list(opts["columns"])}
+        return {"n": int(opts.get("n", 10)), "columns": list(opts["columns"]),
+                "keep": opts.get("keep", "first")}
 
 
 @register
@@ -220,10 +257,15 @@ class ResetIndex(Operation):
     category = CAT
     order = 50
     summary = "インデックスを 0,1,2,… に振り直す"
-    options = (Option("drop", "drop (元のインデックスを列に残さない)", "bool", default=True),)
+    options = (Option("drop", "drop (元のインデックスを列に残さない)", "bool", default=True),
+               Option("names", "names (列に戻すときの列名, 空=index)", "text", default="",
+                      group="細かい設定"))
 
     def kwargs(self, df, opts):
-        return {"drop": bool(opts.get("drop", True))}
+        kw = {"drop": bool(opts.get("drop", True))}
+        if not kw["drop"] and str(opts.get("names") or "").strip():
+            kw["names"] = str(opts["names"]).strip()
+        return kw
 
 
 @register
@@ -235,10 +277,18 @@ class SetIndex(Operation):
     options = (
         Option("keys", "keys (インデックスにする列)", "columns", default="first"),
         Option("drop", "drop (その列を列から外す)", "bool", default=True),
+        Option("append", "append (今のインデックスに追加する)", "bool", default=False,
+               group="細かい設定"),
+        Option("verify_integrity", "verify_integrity (重複があればエラーにする)", "bool",
+               default=False, group="細かい設定"),
     )
 
     def kwargs(self, df, opts):
         self.require(opts, "keys")
         keys = list(opts["keys"])
-        return {"keys": keys[0] if len(keys) == 1 else keys,
-                "drop": bool(opts.get("drop", True))}
+        kw = {"keys": keys[0] if len(keys) == 1 else keys,
+              "drop": bool(opts.get("drop", True))}
+        for k in ("append", "verify_integrity"):
+            if opts.get(k):
+                kw[k] = True
+        return kw

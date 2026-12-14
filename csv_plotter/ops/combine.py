@@ -21,16 +21,41 @@ class Merge(Operation):
     options = (
         Option("how", "how", "choice", default="inner",
                choices=["inner", "left", "right", "outer"]),
-        Option("on", "on (キーの列名, カンマ区切り)", "text", default=""),
+        Option("on", "on (キーの列名, カンマ区切り。左右で同じ名前のとき)", "text", default=""),
+        Option("left_on", "left_on (左のキー, on の代わりに。カンマ区切り)", "text",
+               default="", group="細かい設定"),
+        Option("right_on", "right_on (右のキー, カンマ区切り)", "text", default="",
+               group="細かい設定"),
         Option("suffixes", "suffixes (同名の列の末尾, カンマ区切り)", "text",
                default="_x, _y"),
+        Option("indicator", "indicator (どちらにあった行かを _merge 列に出す)", "bool",
+               default=False, group="細かい設定"),
+        Option("validate", "validate (キーの対応を確かめる)", "choice", default="(なし)",
+               choices=["(なし)", "one_to_one", "one_to_many", "many_to_one", "many_to_many"],
+               group="細かい設定"),
+        Option("sort", "sort (キーで並べ替える)", "bool", default=False, group="細かい設定"),
     )
 
     def _kw(self, opts):
-        self.require(opts, "on")
+        def names(k):
+            return [str(c) for c in split_list(opts.get(k) or "")]
         suf = [str(s) for s in split_list(opts.get("suffixes", "_x, _y"))] or ["_x", "_y"]
-        return {"how": opts.get("how", "inner"),
-                "on": [str(c) for c in split_list(opts["on"])], "suffixes": suf[:2]}
+        kw = {"how": opts.get("how", "inner")}
+        if names("left_on") or names("right_on"):
+            if len(names("left_on")) != len(names("right_on")) or not names("left_on"):
+                raise ValueError("left_on と right_on は同じ数だけ入れてください")
+            kw["left_on"], kw["right_on"] = names("left_on"), names("right_on")
+        else:
+            self.require(opts, "on")
+            kw["on"] = names("on")
+        kw["suffixes"] = suf[:2]
+        if opts.get("indicator"):
+            kw["indicator"] = True
+        if opts.get("validate") not in (None, "", "(なし)"):
+            kw["validate"] = opts["validate"]
+        if opts.get("sort"):
+            kw["sort"] = True
+        return kw
 
     def apply(self, df, opts, *others):
         if not others or others[0] is None:
@@ -56,7 +81,22 @@ class Concat(Operation):
         Option("axis", "axis (0=縦につなぐ / 1=横に並べる)", "choice", default=0,
                choices=[0, 1]),
         Option("ignore_index", "ignore_index (行番号を振り直す)", "bool", default=True),
+        Option("join", "join (縦のとき: outer=列を全部残す / inner=共通の列だけ)", "choice",
+               default="outer", choices=["outer", "inner"]),
+        Option("keys", "keys (どちらから来た行かの印, カンマ区切り2つ。縦のとき)", "text",
+               default="", group="細かい設定"),
     )
+
+    def _extra(self, opts):
+        kw = {}
+        if opts.get("join", "outer") == "inner":
+            kw["join"] = "inner"
+        keys = [str(k) for k in split_list(opts.get("keys") or "")]
+        if keys:
+            if len(keys) != 2:
+                raise ValueError("keys は2つ入れてください（例: 前半, 後半）")
+            kw["keys"] = keys
+        return kw
 
     def apply(self, df, opts, *others):
         if not others or others[0] is None:
@@ -69,8 +109,13 @@ class Concat(Operation):
             b = others[0].reset_index(drop=True) if opts.get("ignore_index", True) else others[0]
             b = b.rename(columns={c: f"{c}_2" for c in b.columns if c in a.columns})
             return pd.concat([a, b], axis=1)
+        kw = self._extra(opts)
+        if "keys" in kw:  # 印を付けるときは「どこから来たか」を普通の列に戻す
+            out = pd.concat([df, others[0]], axis=0, **kw)
+            out = out.reset_index(level=0, names="keys")
+            return out.reset_index(drop=True) if opts.get("ignore_index", True) else out
         return pd.concat([df, others[0]], axis=0,
-                         ignore_index=bool(opts.get("ignore_index", True)))
+                         ignore_index=bool(opts.get("ignore_index", True)), **kw)
 
     def code(self, opts, df=None, others=()):
         other = others[0] if others else "other"
@@ -79,5 +124,11 @@ class Concat(Operation):
             return (f"b = {other}{ri}\n"
                     f"b = b.rename(columns={{c: f'{{c}}_2' for c in b.columns if c in df.columns}})\n"
                     f"df = pd.concat([df{ri}, b], axis=1)")
+        kw = self._extra(opts)
+        extra = "".join(f", {k}={py(v)}" for k, v in kw.items())
+        if "keys" in kw:
+            tail = "\ndf = df.reset_index(drop=True)" if opts.get("ignore_index", True) else ""
+            return (f"df = pd.concat([df, {other}], axis=0{extra})\n"
+                    f"df = df.reset_index(level=0, names='keys'){tail}")
         return (f"df = pd.concat([df, {other}], axis=0, "
-                f"ignore_index={bool(opts.get('ignore_index', True))})")
+                f"ignore_index={bool(opts.get('ignore_index', True))}{extra})")

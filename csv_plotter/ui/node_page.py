@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel, QLi
 
 from csv_plotter import ops
 from csv_plotter.graph.model import NOT_CONNECTED, READ_CSV
+from csv_plotter.ui.bookmarks import BookmarkBar
 from csv_plotter.ui.options_tree import OptionsTree
 from csv_plotter.ui.pandas_model import PandasModel
 from csv_plotter.ui.query_builder import QueryBuilder
@@ -161,6 +162,10 @@ class NodePage(QWidget):
         self.query = QueryBuilder()
         sv.addWidget(self.options, 1)
         sv.addWidget(self.query, 1)
+        self.bookmarks = BookmarkBar(self._current_expr)
+        self.bookmarks.use.connect(self._use_bookmark)
+        self.bookmarks.hide()
+        sv.addWidget(self.bookmarks)
         row = QHBoxLayout()
         self.enabled = QCheckBox("有効")
         self.enabled.setToolTip("オフにすると、この操作を飛ばして入力をそのまま通します")
@@ -442,8 +447,10 @@ class NodePage(QWidget):
             self.options.clear()
             self.query.hide()
             self.options.show()
+            self.bookmarks.set_key("")
             return
         n = self.state.graph.nodes[nid]
+        self.bookmarks.set_key(n.key)
         self.title.setText(f"{n.key}  #{nid}")
         self.summary.setText("CSV を読み込みます" if n.is_source else ops.get(n.key).summary)
         self.enabled.blockSignals(True)
@@ -531,6 +538,27 @@ class NodePage(QWidget):
         self._show_result(nid)
         if n.is_source:
             self._show_settings(nid)
+
+    # ---------- 式のお気に入り ----------
+    def _current_expr(self) -> str:
+        nid = self.current
+        if nid is None or nid not in self.state.graph.nodes:
+            return ""
+        if self.state.graph.nodes[nid].key == "query":
+            return self.query.to_opts().get("expr", "")
+        return str(self.options.values().get("expr") or "")
+
+    def _use_bookmark(self, expr: str):
+        nid = self.current
+        if nid is None:
+            return
+        n = self.state.graph.nodes[nid]
+        if n.key == "query":
+            vals = {"expr": expr, "builder": {"manual": True, "groups": []}}
+        else:
+            vals = {**n.opts, **self.options.values(), "expr": expr}
+        self._show_settings(nid, vals)
+        self.apply()
 
     def _toggle_enabled(self, on: bool):
         if self.current is not None:

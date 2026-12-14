@@ -337,3 +337,43 @@ def test_copy_paste_keeps_values_and_links(win, csv):
     np_.scene.select(new)
     np_.duplicate()
     assert win.state.graph.nodes[max(win.state.graph.nodes)].opts["n"] == 2
+
+
+def test_expression_bookmarks(win, csv):
+    """自由記述の式をお気に入りに登録して、別のノードで呼び出せる。"""
+    from csv_plotter.ui import bookmarks
+    src = win.load(csv)
+    np_ = win.node_page
+    e = np_.add_node("eval")
+    win.state.graph.connect(src, e, 0)
+    np_._node_selected(e)
+    bar = np_.bookmarks
+    assert not bar.isHidden() and not bar.use_btn.isEnabled()
+    np_._use_bookmark("z = x * y")            # 式を入れて計算（お気に入りから使うのと同じ）
+    assert win.state.graph.nodes[e].opts["expr"] == "z = x * y"
+    assert bar.add_current()
+    assert bookmarks.load("eval")[0] == "z = x * y"
+    # 別の eval ノードで呼び出す
+    e2 = np_.add_node("eval")
+    win.state.graph.connect(src, e2, 0)
+    np_._node_selected(e2)
+    assert bar.combo.currentData() == "z = x * y"
+    bar.use_btn.click()
+    df, err = win.state.evaluate(e2)
+    assert err is None and df["z"].tolist() == [10, 40, 90, 80]
+    # query は query の一覧だけ（eval の式は出ない）
+    q = np_.add_node("query")
+    win.state.graph.connect(src, q, 0)
+    np_._node_selected(q)
+    assert "z = x * y" not in [bar.combo.itemData(i) for i in range(bar.combo.count())]
+    np_._use_bookmark("x > 2")
+    assert bar.add_current() and bookmarks.load("query")[0] == "x > 2"
+    df, err = win.state.evaluate(q)
+    assert err is None and df["x"].tolist() == [3, 4]
+    # 削除
+    np_._node_selected(e2)
+    bar.del_btn.click()
+    assert "z = x * y" not in bookmarks.load("eval")
+    # read_csv などでは表示しない
+    np_._node_selected(src)
+    assert bar.isHidden()

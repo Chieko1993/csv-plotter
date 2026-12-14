@@ -22,6 +22,8 @@ DEFAULTS: dict[str, Any] = {
     "encoding": "auto",         # auto / utf-8-sig / cp932 / utf-8
     "parse_dates": True,        # 日時に見える文字の列を自動で日時型にする
     "preview_rows": 200,
+    # 自由記述の式のお気に入り [{"key": "expression" | "eval" | "query", "expr": "..."}]
+    "bookmarks": [],
     # 描画時間の見積もりを実測で補正する係数（自動で更新）
     "speed_factor": 1.0,
 }
@@ -35,7 +37,7 @@ def config_path() -> Path:
 class Settings:
     def __init__(self, path: Path | None = None):
         self.path = path or config_path()
-        self.values: dict[str, Any] = dict(DEFAULTS)
+        self.values: dict[str, Any] = json.loads(json.dumps(DEFAULTS))  # 中のリストも別物に
         self.load()
 
     def load(self) -> None:

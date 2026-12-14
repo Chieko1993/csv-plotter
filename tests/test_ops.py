@@ -16,11 +16,15 @@ SPECIAL = {
     "expression": {"expr": "df[df['a'] > 1]"},
     "merge": {"on": "g", "_others": [DF.groupby("g", as_index=False)["b"].sum()]},
     "concat": {"_others": [DF]},
+    "assign": {"right": "b"},
 }
 
 
 def test_operation_names_are_pandas_names():
     for cls in ops.all_operations():
+        if cls.key == "str.cat":
+            assert hasattr(pd.Series.str, "cat")
+            continue
         if cls.key in ("expression", "to_numeric", "to_datetime", "concat"):
             assert cls.key == "expression" or hasattr(pd, cls.key), cls.key
             continue
@@ -52,3 +56,114 @@ def test_apply_does_not_modify_input():
         except Exception:
             pass
         pd.testing.assert_frame_equal(df, DF)
+
+
+def test_assign_numbers_strings_and_rows():
+    A = ops.get("assign")()
+    out = A.apply(DF, {"left": "b", "operator": "*", "right": "b", "name": "b2"})
+    assert out["b2"].tolist() == [25, 36, 49, 64, 64]
+    out = A.apply(DF, {"left": "g", "operator": "+", "right": "b", "astype_str": True,
+                       "sep": "_", "name": "key"})
+    assert out["key"].tolist() == ["x_5", "y_6", "x_7", "y_8", "y_8"]
+    out = A.apply(DF, {"left": "b", "operator": "-", "right": "b", "shift": 1, "name": "d"})
+    assert out["d"].tolist()[1:] == [1.0, 1.0, 1.0, 0.0]
+    out = A.apply(DF, {"left": "b", "operator": ">", "value": "6", "name": "big"})
+    assert out["big"].tolist() == [False, False, True, True, True]
+    with pytest.raises(ValueError):
+        A.apply(DF, {"left": "g", "operator": "*", "right": "b", "astype_str": True})
+
+
+@pytest.mark.parametrize("o", [
+    {"left": "g", "operator": "+", "value": "様", "astype_str": True, "sep": "-"},
+    {"left": "a", "operator": "/", "right": "b", "shift": -1},
+    {"left": "a", "operator": "**", "value": "2"},
+])
+def test_assign_code_matches(o):
+    A = ops.get("assign")()
+    ns = {"df": DF.copy(), "pd": pd, "np": np}
+    exec(A.code(o, DF), ns)
+    pd.testing.assert_frame_equal(ns["df"], A.apply(DF, o))
+
+
+def test_row_aggregate_and_str_cat():
+    out = ops.get("aggregate")().apply(DF, {"columns": ["a", "b"], "func": "mean",
+                                            "name": "m"})
+    assert out["m"].tolist() == [3.0, 4.0, 7.0, 6.0, 6.0]
+    out = ops.get("str.cat")().apply(DF, {"columns": ["g", "b", "a"], "sep": "/",
+                                          "na_rep": "-", "name": "k"})
+    assert out["k"].tolist() == ["x/5/1.0", "y/6/2.0", "x/7/-", "y/8/4.0", "y/8/4.0"]
+
+
+# 追加したオプションを既定値以外にしても、画面の結果と書き出したコードが一致する
+NON_DEFAULT = [
+    ("dropna", {"thresh": 3, "ignore_index": True}),
+    ("ffill", {"limit": 1, "limit_area": "inside"}),
+    ("interpolate", {"limit": 1, "limit_area": "inside"}),
+    ("drop_duplicates", {"subset": ["b"], "ignore_index": True}),
+    ("sample", {"n": 8, "replace": True, "ignore_index": True, "weights": "b"}),
+    ("sort_values", {"by": ["b"], "kind": "stable", "ignore_index": True}),
+    ("sort_index", {"axis": "columns", "ascending": False}),
+    ("nlargest", {"n": 2, "columns": ["b"], "keep": "all"}),
+    ("reset_index", {"drop": False, "names": "番号"}),
+    ("set_index", {"keys": ["g"], "append": True}),
+    ("groupby", {"by": ["g"], "sort": False, "agg": "sum"}),
+    ("describe", {"percentiles": "0.1, 0.9", "include": "all"}),
+    ("value_counts", {"subset": ["g"], "ascending": True}),
+    ("corr", {"min_periods": 2, "method": "spearman"}),
+    ("cov", {"min_periods": 2, "ddof": 0}),
+    ("pivot_table", {"index": "g", "values": ["a"], "fill_value": "0", "margins": True,
+                     "aggfunc": "sum"}),
+    ("shift", {"columns": ["b"], "fill_value": "0"}),
+    ("rank", {"columns": ["a"], "na_option": "top", "pct": True}),
+    ("rolling", {"columns": ["b"], "window": 2, "closed": "both", "step": 2}),
+    ("ewm", {"columns": ["b"], "param": "alpha", "span": 0.5, "adjust": False,
+             "ignore_na": True}),
+    ("astype", {"columns": ["g"], "dtype": "float64", "errors": "ignore"}),
+    ("to_numeric", {"columns": ["b"], "downcast": "integer"}),
+    ("to_datetime", {"columns": ["g"], "dayfirst": True}),
+]
+
+
+@pytest.mark.parametrize("key,extra", NON_DEFAULT, ids=[k for k, _ in NON_DEFAULT])
+def test_extra_options_code_matches(key, extra):
+    cls = ops.get(key)
+    o = autofill(cls.options, list(DF.columns), ["a", "b"])
+    o.update(extra)
+    out = cls().apply(DF.copy(), o)
+    ns = {"df": DF.copy(), "pd": pd, "np": np}
+    exec(cls().code(o, DF), ns)
+    pd.testing.assert_frame_equal(ns["df"], out, check_dtype=False)
+
+
+def test_merge_left_on_and_concat_keys():
+    right = DF.groupby("g", as_index=False)["b"].sum().rename(columns={"g": "key"})
+    m = ops.get("merge")
+    o = {"how": "left", "left_on": "g", "right_on": "key", "indicator": True,
+         "validate": "many_to_one", "suffixes": "_x, _y"}
+    out = m().apply(DF, o, right)
+    assert "_merge" in out.columns and len(out) == len(DF)
+    ns = {"df": DF.copy(), "pd": pd, "o0": right}
+    exec(m().code(o, DF, ["o0"]), ns)
+    pd.testing.assert_frame_equal(ns["df"], out)
+    c = ops.get("concat")
+    o = {"axis": 0, "ignore_index": True, "keys": "前, 後", "join": "inner"}
+    out = c().apply(DF, o, DF[["a", "b"]])
+    assert list(out.columns) == ["keys", "a", "b"] and out["keys"].tolist()[-1] == "後"
+    ns = {"df": DF.copy(), "pd": pd, "o0": DF[["a", "b"]]}
+    exec(c().code(o, DF, ["o0"]), ns)
+    pd.testing.assert_frame_equal(ns["df"], out)
+
+
+def test_read_csv_options(tmp_path):
+    from csv_plotter.graph.model import Graph, read_csv_kwargs
+    p = tmp_path / "x.csv"
+    p.write_text("# メモ\nA;B\n1,5;2\n3,5;4\n5,5;6\n", encoding="utf-8")
+    o = {"filepath_or_buffer": str(p), "sep": ";", "decimal": ",", "comment": "#",
+         "nrows": 2}
+    assert read_csv_kwargs(o) == {"sep": ";", "nrows": 2, "decimal": ",", "comment": "#"}
+    g = Graph()
+    n = g.add("read_csv", o)
+    nid = n.id if hasattr(n, "id") else n
+    df = g.evaluate(nid)
+    assert df["A"].tolist() == [1.5, 3.5]
+    assert "sep=';'" in g.script()
