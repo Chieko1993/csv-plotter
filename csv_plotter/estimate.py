@@ -50,7 +50,7 @@ def estimate(plot_cls: type[PlotType], df: pd.DataFrame, opts: dict[str, Any],
     elif key == "line":
         k = _n_selected(opts, "ys")
         pts = rows * k
-        per_s, per_b, base = 1.5e-6, 120, 0.2
+        per_s, per_b, base = 4e-6, 120, 0.2
     elif key == "box":
         k = _n_selected(opts, "ys")
         pts = rows * k
@@ -63,13 +63,13 @@ def estimate(plot_cls: type[PlotType], df: pd.DataFrame, opts: dict[str, Any],
     elif key == "hist":
         k = _n_selected(opts, "cols")
         pts = rows * k
-        per_s = 8e-7 * (1 + hue) * (3 if opts.get("kde") else 1)
+        per_s = 3e-7 * (1 + hue) * (3 if opts.get("kde") else 1)
         per_b, base = 100, 0.2
     elif key == "pairplot":
-        nv = len(opts.get("vars") or [c for c in df.select_dtypes("number").columns
-                                      if c != opts.get("hue")])
+        from csv_plotter.plots.pairplot import pair_vars
+        nv = len(pair_vars(df, opts))
         pts = rows * max(1, nv) ** 2
-        per_s, per_b, base = 4e-5 * (1 + hue), 250, 0.5 + 0.15 * nv ** 2
+        per_s, per_b, base = 6e-6 * (1 + hue), 250, 0.5 + 0.03 * nv ** 2
     else:
         pts = rows
         per_s, per_b, base = 2e-6, 150, 0.3

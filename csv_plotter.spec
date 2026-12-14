@@ -31,6 +31,19 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
+# exe のプロパティに出るバージョンを csv_plotter/__init__.py から作る
+import re
+VERSION = re.search(r'__version__ = "([^"]+)"',
+                    open(os.path.join(SPECPATH, "csv_plotter", "__init__.py"),
+                         encoding="utf-8").read()).group(1)
+_v = tuple(int(x) for x in (VERSION.split(".") + ["0", "0", "0"])[:4])
+_vi = open(os.path.join(SPECPATH, "version_info.txt"), encoding="utf-8").read()
+_vi = _vi.replace("(0, 1, 0, 0)", repr(_v)).replace("0.1.0", VERSION)
+_vi_path = os.path.join(workpath, "version_info.txt")
+os.makedirs(workpath, exist_ok=True)
+with open(_vi_path, "w", encoding="utf-8") as f:
+    f.write(_vi)
+
 exe = EXE(
     pyz,
     a.scripts,
@@ -41,7 +54,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=False,
-    version="version_info.txt",
+    version=_vi_path,
 )
 coll = COLLECT(
     exe,
