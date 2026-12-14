@@ -95,6 +95,6 @@ def autofill(options: Sequence[Option], columns: Sequence[str],
         if o.kind == COLUMN and not o.optional and cols:
             vals[o.key] = cols[min(used, len(cols) - 1)]
             used += 1
-        elif o.kind == COLUMNS:
+        elif o.kind == COLUMNS and not o.optional:
             vals[o.key] = cols[:2]
     return vals

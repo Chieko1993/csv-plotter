@@ -271,3 +271,16 @@ def test_replace_node():
     out = ops.get("replace")().apply(pd.DataFrame({"性別": [1, 2, 1]}),
                                      {"columns": ["性別"], "mapping": "1＝男性、2=女性"})
     assert out["性別"].tolist() == ["男性", "女性", "男性"]
+
+
+def test_line_with_second_and_third_y_axes(tmp_path):
+    import pandas as pd
+    from csv_plotter.render import save_figure
+    df = pd.DataFrame({"秒": range(10), "液面": range(10), "フロート": range(10),
+                       "温度": [20 + i * 0.1 for i in range(10)], "流量": [100 * i for i in range(10)]})
+    fig = _render("line", df, x="秒", ys=["液面", "フロート"], ys2=["温度"], ys3=["流量"],
+                  y2label="温度 (℃)", y2min="0", y2max="40")
+    assert len(fig.axes) == 3
+    assert fig.axes[1].get_ylabel() == "温度 (℃)" and fig.axes[1].get_ylim() == (0, 40)
+    assert [t.get_text() for t in fig.axes[0].get_legend().get_texts()] == ["液面", "フロート", "温度", "流量"]
+    save_figure(fig, tmp_path / "m.png", dpi=50)
