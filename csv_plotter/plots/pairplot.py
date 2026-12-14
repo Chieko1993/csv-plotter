@@ -6,7 +6,7 @@ import seaborn as sns
 
 from csv_plotter.options import Option
 from csv_plotter.plots import register
-from csv_plotter.plots.base import PlotType, apply_fonts
+from csv_plotter.plots.base import PlotType, apply_fonts, preferred_numeric
 
 
 AUTO_MAX_VARS = 6
@@ -17,7 +17,9 @@ def pair_vars(df, opts) -> list[str]:
     if opts.get("vars"):
         return list(opts["vars"])
     hue = opts.get("hue")
-    return [c for c in df.select_dtypes("number").columns if c != hue][:AUTO_MAX_VARS]
+    from csv_plotter.plots.base import is_id_like
+    cols = [c for c in preferred_numeric(df) if c != hue and not is_id_like(df[c], c)]
+    return cols[:AUTO_MAX_VARS]
 
 
 @register
@@ -48,7 +50,8 @@ class PairPlot(PlotType):
 
     def draw_figure(self, df, opts):
         hue = opts.get("hue")
-        df = self.as_category(df, hue)
+        self.group_count_check(df, hue, "色分け", 30)
+        df = self.as_category(df, hue, 1000)
         vars_ = pair_vars(df, opts)
         if not vars_:
             raise ValueError("数値の列がありません")
@@ -61,11 +64,21 @@ class PairPlot(PlotType):
             df, vars=vars_, hue=hue,
             kind=kind, diag_kind=opts.get("diag_kind", "auto"),
             corner=bool(opts.get("corner")), height=float(opts.get("height", 2.0)),
-            palette=self.hue_palette(opts, hue),
+            palette=self.hue_palette(opts, hue, df),
             plot_kws=plot_kws,
         )
+        if g.legend is not None:
+            for h in getattr(g.legend, "legend_handles", []):   # 凡例の点は薄くしない
+                if h is not None:
+                    h.set_alpha(1)
         if apply_fonts(g.figure, opts):
             g.tight_layout()  # 角度や文字サイズを変えたら余白を詰め直す（凡例は外に残す）
+        loc = opts.get("legend_loc", "best")
+        if g.legend is not None and loc not in ("best", "outside"):
+            sns.move_legend(g, loc, bbox_to_anchor=None, frameon=True)
+        # 画面の大きさに押し込まれても、保存は「1マスの大きさ」どおりにする
+        g.figure._natural_size = tuple(g.figure.get_size_inches())
+        g.figure._grid = g   # 画面の大きさが変わったら g.tight_layout() で詰め直す
         if opts.get("title"):
             g.figure.suptitle(opts["title"], y=1.02)
         if g.legend is not None and not opts.get("legend", True):

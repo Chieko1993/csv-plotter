@@ -24,6 +24,7 @@ def render(plot_cls: type[PlotType], df: pd.DataFrame, opts: dict[str, Any],
     if plot_cls.figure_level:
         fig = plot.draw_figure(df, opts)
         apply_fonts(fig, opts)  # 余白の詰め直しは各グラフ側で（凡例の位置を知っているため）
+        fig._notes = list(plot.notes)
         return fig
     fig = figure if figure is not None else Figure(figsize=(7, 5))
     fig.clear()
@@ -31,6 +32,7 @@ def render(plot_cls: type[PlotType], df: pd.DataFrame, opts: dict[str, Any],
     plot.draw(df, opts, ax)
     apply_fonts(fig, opts)
     fig.tight_layout()
+    fig._notes = list(plot.notes)
     return fig
 
 
@@ -43,6 +45,10 @@ def save_figure(fig: Figure, path: str | Path, dpi: int = 200,
         raise ValueError("保存できるのは .png と .pdf だけです")
     old = tuple(fig.get_size_inches())
     w, h = size or (0, 0)
+    natural = getattr(fig, "_natural_size", None)
+    if natural and not (w or h):
+        # pairplot などは画面の大きさではなく、本来の大きさ（1マスの大きさ × 列数）で保存する
+        w, h = natural
     if w or h:
         fig.set_size_inches(w or old[0], h or old[1])
     try:

@@ -19,12 +19,13 @@ class OptionsTree(QTreeWidget):
         super().__init__(parent)
         self.setColumnCount(2)
         self.setHeaderLabels(["オプション", "値"])
-        self.setColumnWidth(0, 190)
+        self.setColumnWidth(0, 230)
         self._getters: dict[str, Any] = {}
 
     def build(self, options: Sequence[Option], columns: Sequence[str],
               numeric_columns: Sequence[str], values: dict[str, Any] | None = None,
-              datetime_columns: Sequence[str] = ()) -> None:
+              datetime_columns: Sequence[str] = (),
+              preferred_columns: Sequence[str] = ()) -> None:
         """values を渡すと、その値を初期状態にする（保存済みノードの設定など）。"""
         from dataclasses import replace
         if values:
@@ -33,13 +34,15 @@ class OptionsTree(QTreeWidget):
         self.clear()
         self._getters.clear()
         self._auto_col = 0
+        self._preferred = [str(c) for c in preferred_columns]
         groups: dict[str, QTreeWidgetItem] = {}
         for opt in options:
             parent = groups.get(opt.group)
             if parent is None:
                 parent = QTreeWidgetItem(self, [opt.group])
                 parent.setFirstColumnSpanned(True)
-                parent.setExpanded(True)
+                # 「細かい設定」のグループは最初は閉じておく（ツリーを短く）
+                parent.setExpanded(not opt.group.startswith("細かい"))
                 groups[opt.group] = parent
             cols = list(numeric_columns if opt.numeric_only else columns)
             if opt.numeric_only and opt.datetime_ok and datetime_columns:
@@ -54,8 +57,8 @@ class OptionsTree(QTreeWidget):
                                   checked=set(map(str, opt.default or [])))
             else:
                 item = QTreeWidgetItem(parent, [opt.label])
-                if opt.help:
-                    item.setToolTip(0, opt.help)
+                # 名前が長くて切れても、マウスを乗せれば全部読めるように
+                item.setToolTip(0, opt.label + (f"\n{opt.help}" if opt.help else ""))
                 widget, getter = self._make_editor(opt, cols)
                 self.setItemWidget(item, 1, widget)
                 self._getters[opt.key] = getter
@@ -70,7 +73,9 @@ class OptionsTree(QTreeWidget):
         for i, c in enumerate(cols):
             ch = QTreeWidgetItem(node, [c])
             ch.setFlags(ch.flags() | Qt.ItemIsUserCheckable)
-            on = ((opt.default == "first" and i == 0) or (checked is not None and c in checked)
+            first = (next((p for p in self._preferred if p in cols), cols[0])
+                     if cols else None)
+            on = ((opt.default == "first" and c == first) or (checked is not None and c in checked)
                   or (isinstance(opt.default, (list, tuple)) and c in opt.default))
             ch.setCheckState(0, Qt.Checked if on else Qt.Unchecked)
             children.append(ch)
@@ -87,8 +92,11 @@ class OptionsTree(QTreeWidget):
             if opt.default in items:
                 w.setCurrentText(opt.default)
             elif not opt.optional and cols:
-                # X と Y が同じ列にならないよう、必須の列は順番に別の列を選んでおく
-                w.setCurrentText(cols[min(self._auto_col, len(cols) - 1)])
+                # X と Y が同じ列にならないよう、必須の列は順番に別の列を選んでおく。
+                # ID・連番や区分(性別など)より、普通の測定値の列を先に選ぶ
+                order = [c for c in self._preferred if c in cols] + \
+                    [c for c in cols if c not in self._preferred]
+                w.setCurrentText(order[min(self._auto_col, len(order) - 1)])
                 self._auto_col += 1
             return w, (lambda: None if w.currentText() in ("", NONE_LABEL)
                        else w.currentText())
@@ -112,7 +120,10 @@ class OptionsTree(QTreeWidget):
             return w, w.value
         if opt.kind == FLOAT:
             w = QDoubleSpinBox()
-            w.setDecimals(3)
+            step = opt.step or 0.1
+            whole = float(opt.default or 0).is_integer()
+            w.setDecimals(0 if step >= 1 and whole else 1 if step >= 0.1 else
+                          2 if step >= 0.01 else 3)
             w.setRange(opt.minimum if opt.minimum is not None else -1e12,
                        opt.maximum if opt.maximum is not None else 1e12)
             w.setSingleStep(opt.step or 0.1)

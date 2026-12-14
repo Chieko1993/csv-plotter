@@ -27,25 +27,47 @@ class ScatterPlot(PlotType):
                step=5, group="体裁"),
         Option("alpha", "透明度", "float", default=0.8, minimum=0.05, maximum=1.0,
                step=0.05, group="体裁"),
+        Option("jitter", "点を少しずらす (0=しない)", "float", default=0.0, minimum=0.0,
+               maximum=0.5, step=0.05, group="体裁",
+               help="1〜5 の段階評価どうしなど、点がぴったり重なるときに。"
+                    "目盛り1つ分に対する割合（0.15 くらいがおすすめ）。値そのものは変わりません"),
     )
 
     def draw(self, df, opts, ax):
         self.require(opts, "x", "y")
         x, y, hue, style = opts["x"], opts["y"], opts.get("hue"), opts.get("style")
+        if x == y:
+            self.notes.append("X と Y に同じ列が選ばれています")
         df = self.as_category(self.as_category(df, hue), style)
-        sns.scatterplot(data=df, x=x, y=y, hue=hue, style=style,
+        pal = self.hue_palette(opts, hue, df)
+        plot_df = df
+        j = float(opts.get("jitter") or 0)
+        if j > 0:
+            import numpy as np
+            rng = np.random.default_rng(0)
+            plot_df = df.copy()
+            for c in dict.fromkeys((x, y)):
+                if pd.api.types.is_numeric_dtype(df[c]):
+                    vals = np.sort(df[c].dropna().unique())
+                    step = float(np.min(np.diff(vals))) if len(vals) > 1 else 1.0
+                    plot_df[c] = df[c] + rng.uniform(-j, j, len(df)) * step
+        sns.scatterplot(data=plot_df, x=x, y=y, hue=hue, style=style,
                         s=opts.get("size", 30), alpha=opts.get("alpha", 0.8),
-                        palette=self.hue_palette(opts, hue), ax=ax,
+                        palette=pal, ax=ax,
                         rasterized=len(df) > 5000)  # PDF を軽くする
         if opts.get("reg") and any(pd.api.types.is_datetime64_any_dtype(df[c]) for c in (x, y)):
             raise ValueError("回帰直線は日時の軸では引けません（回帰直線のチェックを外してください）")
         if opts.get("reg"):
-            if hue:
-                colors = sns.color_palette(opts.get("palette"), df[hue].nunique())
-                for color, (_, sub) in zip(colors, df.groupby(hue, sort=True)):
-                    sns.regplot(data=sub, x=x, y=y, scatter=False, ci=None,
-                                color=color, ax=ax, line_kws={"lw": 1.5})
+            if hue and isinstance(df[hue].dtype, pd.CategoricalDtype):
+                # 点と同じ順番・同じ色で、条件ごとの線を引く
+                for color, cat in zip(pal, df[hue].cat.categories):
+                    sub = df[df[hue] == cat]
+                    if len(sub) >= 2:
+                        sns.regplot(data=sub, x=x, y=y, scatter=False, ci=None,
+                                    color=color, ax=ax, line_kws={"lw": 1.5})
             else:
+                if hue:
+                    self.notes.append("色分けの列が連続値なので、回帰直線は全体で1本にしました")
                 sns.regplot(data=df, x=x, y=y, scatter=False, ci=None, ax=ax,
                             color="0.2", line_kws={"lw": 1.5})
         self.date_axis(ax, df, x, y)

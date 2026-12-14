@@ -16,7 +16,12 @@ def setup_style() -> None:
 
     from csv_plotter.settings import settings
 
-    sns.set_theme(style=settings["theme"])
+    fs = float(settings["font_size"])
+    # seaborn のテーマは軸名・目盛りの大きさを固定で入れるので、まとめて設定する
+    sns.set_theme(style=settings["theme"], rc={
+        "font.size": fs, "axes.labelsize": fs * 1.1, "axes.titlesize": fs * 1.2,
+        "xtick.labelsize": fs, "ytick.labelsize": fs, "legend.fontsize": fs,
+        "legend.title_fontsize": fs * 1.05})
     installed = {f.name for f in font_manager.fontManager.ttflist}
     # 日本語の列名が豆腐(□)にならないよう Windows 標準フォントを優先
     jp = [f for f in ("Meiryo", "Yu Gothic", "MS Gothic", "Noto Sans CJK JP")
@@ -25,8 +30,33 @@ def setup_style() -> None:
         jp.insert(0, settings["font_family"])
     plt.rcParams["font.family"] = "sans-serif"
     plt.rcParams["font.sans-serif"] = jp + ["DejaVu Sans"]
-    plt.rcParams["font.size"] = float(settings["font_size"])
+    plt.rcParams["font.size"] = fs
+    plt.rcParams["figure.dpi"] = 100      # 画面表示の基準（PC の matplotlibrc に左右されない）
     plt.rcParams["axes.unicode_minus"] = False
+
+
+def used_font() -> str:
+    """実際にグラフで使われるフォント名。"""
+    from matplotlib import font_manager
+    try:
+        path = font_manager.findfont(font_manager.FontProperties(family="sans-serif"))
+        return font_manager.FontProperties(fname=path).get_name()
+    except Exception:  # noqa: BLE001
+        return "?"
+
+
+def font_has_japanese(name: str) -> bool:
+    """そのフォントで日本語（あ・漢字）が表示できるか。"""
+    from matplotlib import font_manager
+    try:
+        from fontTools.ttLib import TTFont
+        path = font_manager.findfont(font_manager.FontProperties(family=name),
+                                     fallback_to_default=False)
+        font = TTFont(path, fontNumber=0, lazy=True)
+        cmap = font.getBestCmap() or {}
+        return ord("あ") in cmap and ord("液") in cmap
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _install_error_log() -> None:

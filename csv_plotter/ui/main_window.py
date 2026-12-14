@@ -31,6 +31,7 @@ class MainWindow(QMainWindow):
         self.graph_page = GraphPage(self.state)
         from csv_plotter.app import setup_style
         self.settings_page = SettingsPage(setup_style)
+        self.settings_page.saved.connect(lambda: self.graph_page.apply_settings())
         self.tabs.addTab(self.data_page, "1  データ")
         self.tabs.addTab(self.node_page, "2  ノード (データ処理)")
         self.tabs.addTab(self.graph_page, "3  グラフ")
