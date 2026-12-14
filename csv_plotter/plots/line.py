@@ -8,6 +8,15 @@ from csv_plotter.plots import register
 from csv_plotter.plots.base import MAX_GROUPS, PlotType
 
 INDEX = "(行番号)"
+#: 描き方 → (線を引くか, 点を打つか)
+DRAW_STYLES = {"線でつなぐ": (True, False), "点だけ": (False, True), "線と点": (True, True)}
+
+
+def draw_style(opts) -> tuple[bool, bool]:
+    style = opts.get("draw_style") or "線でつなぐ"
+    if style == "線でつなぐ" and opts.get("markers"):   # 以前の「点を表示」チェックの設定
+        style = "線と点"
+    return DRAW_STYLES.get(style, (True, False))
 
 
 @register
@@ -36,7 +45,11 @@ class LinePlot(PlotType):
         Option("y3label", "右のY軸 (3本目) の名前 (空=列名)", "text", default="", group="Y軸を増やす"),
         Option("y3min", "右のY軸 (3本目) 最小 (空=自動)", "text", default="", group="Y軸を増やす"),
         Option("y3max", "右のY軸 (3本目) 最大 (空=自動)", "text", default="", group="Y軸を増やす"),
-        Option("markers", "点を表示", "bool", default=False, group="体裁"),
+        Option("draw_style", "描き方", "choice", default="線でつなぐ",
+               choices=list(DRAW_STYLES), group="体裁",
+               help="点だけ = 線でつながずに、データの点だけを打ちます"),
+        Option("marker_size", "点の大きさ", "float", default=5.0, minimum=0.5, maximum=30,
+               step=1, group="体裁", help="描き方が「点だけ」「線と点」のときに使います"),
         Option("linewidth", "線の太さ", "float", default=1.5, minimum=0.2,
                maximum=10, step=0.5, group="体裁"),
     )
@@ -57,8 +70,15 @@ class LinePlot(PlotType):
             opts.get("errorbar", "なし")]
         if est is None:
             err = None
-        kw = dict(estimator=est, errorbar=err, marker="o" if opts.get("markers") else None,
+        line, dots = draw_style(opts)
+        kw = dict(estimator=est, errorbar=err, marker="o" if dots else None,
                   linewidth=opts.get("linewidth", 1.5), ax=ax, sort=True)
+        if dots:
+            kw["markersize"] = float(opts.get("marker_size", 5.0) or 5.0)
+            kw["markeredgewidth"] = 0
+        if not line:
+            kw["linestyle"] = "none"
+            kw["dashes"] = False   # Y を複数＋色分けで線の形を分けるときも点だけにする
         if est is None and x != INDEX:
             self._check_zigzag(df, x, hue)
         extra = [list(opts.get("ys2") or []), list(opts.get("ys3") or [])]
@@ -69,7 +89,7 @@ class LinePlot(PlotType):
             self._draw_multi_axes(df, x, ys, extra, opts, ax, kw)
             if x == INDEX:
                 ax.set_xlabel("行番号")
-            self.date_axis(ax, df, x)
+            self.date_axis(ax, df, x, opts=opts)
             self.finish_axes(ax, opts)
             return
         if len(ys) == 1:
@@ -77,15 +97,30 @@ class LinePlot(PlotType):
         else:
             long = self.melt(df, ys, [x, hue])
             if hue:
-                sns.lineplot(data=long, x=x, y="値", hue=hue, style="系列", palette=pal, **kw)
+                skw = dict(kw)
+                if dots:   # 系列（Y の列）は点の形 (●■▲…) でも分ける
+                    skw.pop("marker", None)
+                    skw["markers"] = True
+                sns.lineplot(data=long, x=x, y="値", hue=hue, style="系列", palette=pal, **skw)
             else:
                 sns.lineplot(data=long, x=x, y="値", hue="系列",
                              palette=sns.color_palette(opts.get("palette"), len(ys)), **kw)
             ax.set_ylabel("、".join(ys) if len(ys) <= 3 else "")
+        if not line:
+            self._dots_in_legend(ax)
         if x == INDEX:
             ax.set_xlabel("行番号")
-        self.date_axis(ax, df, x)
+        self.date_axis(ax, df, x, opts=opts)
         self.finish_axes(ax, opts)
+
+    @staticmethod
+    def _dots_in_legend(ax):
+        """点だけのとき、凡例の色の見本が線なし・点なしで見えなくなるので ● を付ける。"""
+        leg = ax.get_legend()
+        for h in (leg.legend_handles if leg is not None else []):
+            if hasattr(h, "get_marker") and h.get_marker() in (None, "None", "", " "):
+                h.set_marker("o")
+                h.set_markeredgewidth(0)
 
     def _draw_multi_axes(self, df, x, ys, extra, opts, ax, kw):
         """左の Y 軸 + 右に2本目・3本目の Y 軸（twinx）。凡例は1つにまとめる。"""

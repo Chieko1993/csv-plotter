@@ -21,7 +21,7 @@ KINDS = {"scatter": "散布図", "line": "トレンド (折れ線)", "hist": "�
 #: X 軸を使う種類（ヒストグラム・箱ひげは「値の列」だけ）
 USES_X = {"scatter", "line"}
 MARKERS = {"なし": "", "●": "o", "■": "s", "▲": "^", "◆": "D", "×": "x", "＋": "+"}
-LINESTYLES = {"実線": "-", "破線": "--", "点線": ":", "一点鎖線": "-."}
+LINESTYLES = {"実線": "-", "破線": "--", "点線": ":", "一点鎖線": "-.", "なし (点だけ)": "none"}
 
 
 @dataclass
@@ -190,6 +190,9 @@ def render_layers(kind: str, items: list[tuple[Layer, str, pd.DataFrame]],
                                color=p.color, alpha=p.layer.alpha, marker=m or "o", label=lab,
                                rasterized=len(p.df) > 5000, edgecolors="none")
             else:
+                ls = LINESTYLES.get(p.layer.linestyle, "-")
+                if ls == "none" and not m:   # 線も点もなしでは何も見えないので点を打つ
+                    m = "o"
                 target.plot(p.df[p.layer.x], p.df[p.layer.y], color=p.color,
                             linewidth=p.layer.width, alpha=p.layer.alpha, marker=m or None,
                             markersize=4, linestyle=LINESTYLES.get(p.layer.linestyle, "-"),
@@ -198,8 +201,11 @@ def render_layers(kind: str, items: list[tuple[Layer, str, pd.DataFrame]],
         ys = {p.layer.y for p in layers if not p.layer.right_axis}
         ax.set_xlabel(xs.pop() if len(xs) == 1 else "")
         ax.set_ylabel(ys.pop() if len(ys) == 1 else "")
-        if any(pd.api.types.is_datetime64_any_dtype(p.df[p.layer.x]) for p in layers):
-            fig.autofmt_xdate()
+        dates = [p.df[p.layer.x] for p in layers
+                 if pd.api.types.is_datetime64_any_dtype(p.df[p.layer.x])]
+        if dates:
+            from csv_plotter.plots.base import set_date_format
+            set_date_format(ax, "x", pd.concat(dates, ignore_index=True), opts)
     elif kind == "hist":
         allv = np.concatenate([p.df[p.layer.y].to_numpy(dtype=float) for p in layers])
         if not len(allv):

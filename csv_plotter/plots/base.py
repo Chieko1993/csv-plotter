@@ -74,6 +74,73 @@ def apply_fonts(fig, opts: dict[str, Any]) -> bool:
         if yt:
             ax.tick_params(axis="y", labelrotation=yt)
     return True
+#: 日時の軸の表示 → strftime の書式（None = 自動で決める / "concise" = matplotlib の短縮表示）
+DATE_FORMATS: dict[str, str | None] = {
+    "自動": None,
+    "日付と時刻": "%Y/%m/%d %H:%M",
+    "日付のみ": "%Y/%m/%d",
+    "時刻のみ": "%H:%M",
+    "短縮表示 (月・日・時を省略)": "concise",
+}
+
+
+def date_format_for(values: pd.Series, opts: dict[str, Any] | None) -> str:
+    """日時の値と設定から、目盛りの書式（strftime / "concise"）を決める。"""
+    opts = opts or {}
+    custom = str(opts.get("date_format_custom") or "").strip()
+    if custom:
+        if "%" not in custom:
+            raise ValueError(f"日時の書式「{custom}」に % が入っていません"
+                             "（例: %Y/%m/%d %H:%M）")
+        return custom
+    choice = opts.get("date_format") or "自動"
+    fmt = DATE_FORMATS.get(choice)
+    v = pd.to_datetime(pd.Series(values).dropna())
+    has_sec = bool(len(v)) and bool(((v.dt.second != 0) | (v.dt.microsecond != 0)).any())
+    if fmt is None:   # 自動
+        midnight = bool(len(v)) and bool((v == v.dt.normalize()).all())
+        if midnight:
+            return DATE_FORMATS["日付のみ"]
+        fmt = DATE_FORMATS["日付と時刻"]
+    if fmt != "concise" and has_sec and fmt.endswith("%H:%M"):
+        fmt += ":%S"
+    return fmt
+
+
+def set_date_format(ax: Axes, which: str, values: pd.Series,
+                    opts: dict[str, Any] | None) -> None:
+    """日時の軸の目盛りを「2026/12/01 09:00」「09:00」などで表示する。"""
+    import matplotlib.dates as mdates
+    axis = ax.xaxis if which == "x" else ax.yaxis
+    fmt = date_format_for(values, opts)
+    loc = mdates.AutoDateLocator()
+    has_time = any(k in fmt for k in ("%H", "%I", "%M", "%S", "%p"))
+    v = pd.to_datetime(pd.Series(values).dropna())
+    if fmt != "concise" and not has_time and len(v):
+        # 日付だけの表示で1時間ごとの目盛りにすると、同じ日付が並ぶので1日単位にする
+        days = (v.max() - v.min()) / pd.Timedelta(days=1)
+        if v.min().normalize() == v.max().normalize():
+            # 1日の中だけのデータ: 目盛りは真ん中に日付を1つだけ
+            from matplotlib.ticker import FixedLocator
+            loc = FixedLocator([mdates.date2num(v.min() + (v.max() - v.min()) / 2)])
+        elif days <= 60:
+            loc = mdates.DayLocator(interval=max(1, int(-(-days // 8))))
+    axis.set_major_locator(loc)
+    if fmt == "concise":
+        axis.set_major_formatter(mdates.ConciseDateFormatter(loc))
+        axis._csv_date_fmt = None
+        return
+    axis.set_major_formatter(mdates.DateFormatter(fmt))
+    axis._csv_date_fmt = fmt
+    # 日付と時刻の両方を出すと横に長いので、X 軸は斜めにして重ならないようにする
+    # （「X目盛りの角度」を指定したときはそちらが優先）
+    long = has_time and any(k in fmt for k in ("%d", "%m", "%y", "%Y", "%b"))
+    if which == "x" and long and not float((opts or {}).get("xtick_rotation", 0) or 0):
+        ax.tick_params(axis="x", labelrotation=30)
+        for t in ax.get_xticklabels():
+            t.set_horizontalalignment("right")
+
+
 AXIS_OPTIONS: tuple[Option, ...] = (
     Option("xlabel", "X軸ラベル (空=列名)", "text", default="", group="軸"),
     Option("ylabel", "Y軸ラベル (空=列名)", "text", default="", group="軸"),
@@ -83,6 +150,13 @@ AXIS_OPTIONS: tuple[Option, ...] = (
     Option("xmax", "X最大 (空=自動)", "text", default="", group="軸"),
     Option("ymin", "Y最小 (空=自動)", "text", default="", group="軸"),
     Option("ymax", "Y最大 (空=自動)", "text", default="", group="軸"),
+    Option("date_format", "日時の軸の表示", "choice", default="自動",
+           choices=list(DATE_FORMATS), group="軸",
+           help="X軸（またはY軸）が日時の列のときの目盛りの書き方。"
+                "自動 = 日付と時刻（時刻がすべて 0:00 なら日付だけ、秒があれば秒まで）"),
+    Option("date_format_custom", "日時の書式を直接指定 (空=上の選択)", "text", default="",
+           group="軸", help="例: %Y/%m/%d → 2026/12/01、%m/%d %H:%M → 12/01 09:30、"
+                            "%H:%M:%S → 09:30:15"),
     Option("xticks", "X: 目盛り（数値）の数 (0=自動)", "int", default=0, minimum=0, maximum=100,
            group="目盛り・グリッド線",
            help="おおよその数です。きりのいい値になるよう少し増減します"),
@@ -129,7 +203,9 @@ def apply_ticks(ax: Axes, opts: dict[str, Any]) -> None:
             if n:
                 loc = mdates.AutoDateLocator(minticks=max(1, n - 1), maxticks=n + 1)
                 axis.set_major_locator(loc)
-                axis.set_major_formatter(mdates.ConciseDateFormatter(loc))
+                fmt = getattr(axis, "_csv_date_fmt", None)
+                axis.set_major_formatter(mdates.DateFormatter(fmt) if fmt
+                                         else mdates.ConciseDateFormatter(loc))
         elif not is_log:
             if step is not None:
                 lo, hi = (ax.get_xlim() if p == "x" else ax.get_ylim())
@@ -374,14 +450,12 @@ class PlotType:
 
     # 共通の後処理
     @staticmethod
-    def date_axis(ax: Axes, df: pd.DataFrame, x: str | None, y: str | None = None) -> None:
-        """日時の軸は「12-01 09:00」のような読みやすい目盛りにする。"""
-        import matplotlib.dates as mdates
-        for col, axis in ((x, ax.xaxis), (y, ax.yaxis)):
+    def date_axis(ax: Axes, df: pd.DataFrame, x: str | None, y: str | None = None,
+                  opts: dict[str, Any] | None = None) -> None:
+        """日時の軸は「2026/12/01 09:00」のような読みやすい目盛りにする（設定「日時の軸の表示」）。"""
+        for col, which in ((x, "x"), (y, "y")):
             if col and col in df.columns and pd.api.types.is_datetime64_any_dtype(df[col]):
-                loc = mdates.AutoDateLocator()
-                axis.set_major_locator(loc)
-                axis.set_major_formatter(mdates.ConciseDateFormatter(loc))
+                set_date_format(ax, which, df[col], opts)
 
     @staticmethod
     def finish_axes(ax: Axes, opts: dict[str, Any]) -> None:
