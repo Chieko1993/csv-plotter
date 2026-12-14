@@ -110,6 +110,48 @@ class AsType(Operation):
 
 
 @register
+class Replace(Operation):
+    key = "replace"
+    category = CAT
+    order = 33
+    summary = "値を置き換える（例: 1=男性, 2=女性 → 凡例が 1, 2 ではなく名前になる）"
+    options = (Option("columns", "置き換える列", "columns", default="first"),
+               Option("mapping", "置き換え (前=後 をカンマ区切り)", "text", default="",
+                      help="例: 1=男性, 2=女性   （全角の ＝ や 、 でも可）"))
+
+    @staticmethod
+    def parse(text: str) -> dict:
+        from csv_plotter.dataops import zen2han
+        from csv_plotter.ops.base import split_list
+        out = {}
+        for part in zen2han(str(text)).split(","):
+            if not part.strip():
+                continue
+            if "=" not in part:
+                raise ValueError(f"「{part.strip()}」に = がありません（例: 1=男性）")
+            a, b = part.split("=", 1)
+            key = split_list(a)
+            val = split_list(b)
+            out[key[0] if key else a.strip()] = val[0] if val else b.strip()
+        if not out:
+            raise ValueError("置き換えを「1=男性, 2=女性」のように入力してください")
+        return out
+
+    def apply(self, df, opts, *others):
+        self.require(opts, "columns")
+        m = self.parse(opts.get("mapping", ""))
+        df = df.copy()
+        for c in opts["columns"]:
+            df[c] = df[c].replace(m)
+        return df
+
+    def code(self, opts, df=None, others=()):
+        m = py(self.parse(opts.get("mapping", "")))
+        return "\n".join(f"df[{py(c)}] = df[{py(c)}].replace({m})"
+                         for c in opts.get("columns") or [])
+
+
+@register
 class ToDatetime(Operation):
     key = "to_datetime"
     category = CAT

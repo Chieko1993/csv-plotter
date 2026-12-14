@@ -27,19 +27,19 @@ LOOK_OPTIONS: tuple[Option, ...] = (
                     "lower left", "outside"], group="体裁"),
     Option("grid", "グリッド線", "bool", default=True, group="体裁"),
     Option("label_fontsize", "軸名の文字サイズ (0=自動)", "float", default=0.0,
-           minimum=0, maximum=40, step=1, group="体裁"),
+           minimum=0, maximum=40, step=1, group="細かい設定 (文字・角度)"),
     Option("tick_fontsize", "目盛りの文字サイズ (0=自動)", "float", default=0.0,
-           minimum=0, maximum=40, step=1, group="体裁"),
+           minimum=0, maximum=40, step=1, group="細かい設定 (文字・角度)"),
     Option("xlabel_rotation", "X軸名の角度", "float", default=0.0,
-           minimum=-90, maximum=90, step=15, group="体裁"),
+           minimum=-90, maximum=90, step=15, group="細かい設定 (文字・角度)"),
     Option("ylabel_rotation", "Y軸名の角度 (90=縦書き, 0=横書き)", "float", default=90.0,
-           minimum=-90, maximum=90, step=15, group="体裁",
+           minimum=-90, maximum=90, step=15, group="細かい設定 (文字・角度)",
            help="pairplot で左の軸名が重なるときは 0 (横書き) や 45 にすると読みやすくなります"),
     Option("xtick_rotation", "X目盛りの角度", "float", default=0.0,
-           minimum=-90, maximum=90, step=15, group="体裁",
+           minimum=-90, maximum=90, step=15, group="細かい設定 (文字・角度)",
            help="数字が横に重なるときは 45 や 90 に"),
     Option("ytick_rotation", "Y目盛りの角度", "float", default=0.0,
-           minimum=-90, maximum=90, step=15, group="体裁"),
+           minimum=-90, maximum=90, step=15, group="細かい設定 (文字・角度)"),
 )
 
 
@@ -99,11 +99,44 @@ SAVE_OPTIONS: tuple[Option, ...] = (
 )
 
 
-def _num(text: Any) -> float | None:
-    try:
-        return float(str(text).strip())
-    except ValueError:
+def _num(text: Any, label: str = "") -> float | None:
+    t = str(text if text is not None else "").strip()
+    if t == "":
         return None
+    try:
+        return float(t)
+    except ValueError:
+        raise ValueError(f"{label or '範囲'}に数字以外（「{t}」）が入っています") from None
+
+
+DIVERGING = {"coolwarm"}
+COLUMN_KINDS = {"column", "columns"}
+MAX_GROUPS = 30   # 色分け・グループ分けで「カテゴリ」として扱う最大の種類数
+
+
+def is_id_like(s: pd.Series, name: str = "") -> bool:
+    """回答者ID・連番のような、グラフの軸にしても意味の薄い列か。"""
+    import re
+    if re.search(r"(^|_)(id|ID|Id)$|^(id|ID)|番号$|^No\.?$", str(name)):
+        return True
+    if not pd.api.types.is_integer_dtype(s) or len(s) < 10:
+        return False
+    return s.is_unique and s.is_monotonic_increasing
+
+
+def is_code_like(s: pd.Series) -> bool:
+    """性別(1/2)・学年(1〜4) のような、数字で書いた区分の列か。"""
+    return (pd.api.types.is_integer_dtype(s) and s.nunique() <= 6 and len(s) >= 10)
+
+
+def preferred_numeric(df: pd.DataFrame) -> list[str]:
+    """初期値に選ぶ数値列の順番: 普通の測定値 → 区分の列 → ID・連番。"""
+    nums = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])
+            and not pd.api.types.is_bool_dtype(df[c])]
+    good = [c for c in nums if not is_id_like(df[c], c) and not is_code_like(df[c])]
+    code = [c for c in nums if c not in good and not is_id_like(df[c], c)]
+    rest = [c for c in nums if c not in good and c not in code]
+    return [str(c) for c in good + code + rest]
 
 
 class PlotType:
@@ -159,13 +192,55 @@ class PlotType:
         if missing:
             raise ValueError("必要なオプションが未選択です: " + ", ".join(missing))
 
+    #: 描いたあとに画面に出す注意（例: 同じXに複数の値があります）
+    notes: list[str]
+
+    def __init__(self) -> None:
+        self.notes = []
+
     @staticmethod
-    def as_category(df: pd.DataFrame, col: str | None, max_levels: int = 30) -> pd.DataFrame:
-        """数値の条件列 (例: 1,2,3) を色分け用のカテゴリとして扱う。"""
-        if col and pd.api.types.is_numeric_dtype(df[col]) and df[col].nunique() <= max_levels:
+    def is_continuous(df: pd.DataFrame, col: str | None, max_levels: int = MAX_GROUPS) -> bool:
+        """色分けに使うには種類が多すぎる数値の列か（GPA・高さなど）。"""
+        if not col or not pd.api.types.is_numeric_dtype(df[col]):
+            return False
+        n = df[col].nunique()
+        if pd.api.types.is_integer_dtype(df[col]) or (df[col].dropna() % 1 == 0).all():
+            return n > max_levels
+        return n > 12
+
+    @classmethod
+    def as_category(cls, df: pd.DataFrame, col: str | None,
+                    max_levels: int = MAX_GROUPS) -> pd.DataFrame:
+        """条件の列 (例: 学年 1,2,3,4) を色分け用のカテゴリにする。
+
+        並び順は「出てきた順」ではなく小さい順（数字）/ 五十音・アルファベット順（文字）。
+        """
+        if not col or col not in df.columns or isinstance(df[col].dtype, pd.CategoricalDtype):
+            return df
+        s = df[col]
+        if pd.api.types.is_numeric_dtype(s):
+            if cls.is_continuous(df, col, max_levels):
+                return df
+            vals = sorted(s.dropna().unique())
+            fmt = (lambda v: str(int(v))) if all(float(v).is_integer() for v in vals) else str
+            labels = [fmt(v) for v in vals]
+            mapping = dict(zip(vals, labels))
             df = df.copy()
-            df[col] = df[col].astype("string")
+            df[col] = pd.Categorical(s.map(mapping), categories=labels, ordered=True)
+            return df
+        if pd.api.types.is_object_dtype(s) or pd.api.types.is_string_dtype(s):
+            cats = sorted(s.dropna().astype(str).unique())
+            df = df.copy()
+            df[col] = pd.Categorical(s.astype("string"), categories=cats, ordered=True)
         return df
+
+    @staticmethod
+    def group_count_check(df: pd.DataFrame, col: str | None, what: str,
+                          limit: int = 60) -> None:
+        if col and df[col].nunique() > limit:
+            raise ValueError(
+                f"「{col}」は {df[col].nunique():,} 種類あるので、{what}には多すぎます。"
+                f"種類の少ない列（学年・条件など）を選ぶか、ノードの eval などで区切った列を作ってください")
 
     @staticmethod
     def melt(df: pd.DataFrame, value_cols: list[str], id_cols: list[str],
@@ -176,8 +251,28 @@ class PlotType:
                        var_name=var_name, value_name=value_name)
 
     @staticmethod
-    def hue_palette(opts: dict[str, Any], hue: str | None):
-        return opts.get("palette") if hue else None
+    def hue_palette(opts: dict[str, Any], hue: str | None, df: pd.DataFrame | None = None):
+        """色分けの配色。カテゴリの数に合わせた色のリストを返す。
+
+        - 連続値（GPA など）のときは viridis などのグラデーション
+        - coolwarm のような「真ん中が白っぽい」配色で奇数個のときは、真ん中の薄い色を避ける
+        """
+        import seaborn as sns
+        pal = opts.get("palette")
+        if not hue:
+            return None
+        if df is None or hue not in df.columns:
+            return pal
+        if not isinstance(df[hue].dtype, pd.CategoricalDtype) and \
+                pd.api.types.is_numeric_dtype(df[hue]):
+            return pal if pal in ("viridis", "plasma", "coolwarm") else "viridis"
+        n = (len(df[hue].cat.categories) if isinstance(df[hue].dtype, pd.CategoricalDtype)
+             else df[hue].nunique())
+        if pal in DIVERGING and n % 2 == 1 and n > 1:
+            cols = sns.color_palette(pal, n + 1)
+            del cols[(n + 1) // 2]
+            return cols
+        return sns.color_palette(pal, n)
 
     # 共通の後処理
     @staticmethod
@@ -198,23 +293,32 @@ class PlotType:
             ax.set_xlabel(opts["xlabel"])
         if opts.get("ylabel"):
             ax.set_ylabel(opts["ylabel"])
-        if opts.get("logx"):
-            ax.set_xscale("log")
-        if opts.get("logy"):
-            ax.set_yscale("log")
-        x0, x1 = _num(opts.get("xmin", "")), _num(opts.get("xmax", ""))
+        for flag, axis, name in (("logx", "x", "X"), ("logy", "y", "Y")):
+            if opts.get(flag):
+                lo = ax.dataLim.x0 if axis == "x" else ax.dataLim.y0
+                if lo <= 0:
+                    raise ValueError(f"{name}軸を対数にできません: 0 以下の値があります（最小 {lo:g}）。"
+                                     "ノードの query で 0 より大きい行だけにしてから描いてください")
+                (ax.set_xscale if axis == "x" else ax.set_yscale)("log")
+        x0, x1 = _num(opts.get("xmin", ""), "X最小"), _num(opts.get("xmax", ""), "X最大")
         if x0 is not None or x1 is not None:
             ax.set_xlim(left=x0, right=x1)
-        y0, y1 = _num(opts.get("ymin", "")), _num(opts.get("ymax", ""))
+        y0, y1 = _num(opts.get("ymin", ""), "Y最小"), _num(opts.get("ymax", ""), "Y最大")
         if y0 is not None or y1 is not None:
             ax.set_ylim(bottom=y0, top=y1)
-        ax.grid(bool(opts.get("grid", True)), alpha=0.3)
+        # ax.grid(False, alpha=...) は「表示する」と解釈されるので、消すときは引数なしで
+        if opts.get("grid", True):
+            ax.grid(True, alpha=0.3)
+        else:
+            ax.grid(False)
         leg = ax.get_legend()
         if leg is None:
             return
         if not opts.get("legend", True):
             leg.remove()
             return
+        if leg.get_title().get_text() in ("系列", "値"):   # 内部で付けた名前は出さない
+            leg.set_title(None)
         import seaborn as sns
 
         loc = opts.get("legend_loc", "best")

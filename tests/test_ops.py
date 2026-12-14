@@ -8,6 +8,7 @@ from csv_plotter.options import autofill
 DF = pd.DataFrame({"a": [1.0, 2, np.nan, 4, 4], "b": [5, 6, 7, 8, 8],
                    "g": ["x", "y", "x", "y", "y"]})
 SPECIAL = {
+    "replace": {"mapping": "1=one, 2=two"},
     "query": {"expr": "a > 1"},
     "eval": {"expr": "c = a + b"},
     "rename": {"new": "A"},

@@ -33,7 +33,9 @@ class BoxPlot(PlotType):
             self._draw_columns_fast(df, ys, opts, ax)
             self.finish_axes(ax, opts)
             return
-        df = self.as_category(self.as_category(df, x, 1000), hue)
+        self.group_count_check(df, x, "グループ分け")
+        self.group_count_check(df, hue, "色分け", 30)
+        df = self.as_category(self.as_category(df, x, 1000), hue, 1000)
         if len(ys) == 1:
             data, cat, val = df, x, ys[0]
         else:
@@ -48,7 +50,7 @@ class BoxPlot(PlotType):
             xx, yy = (val, None) if opts.get("horizontal") else (None, val)
         else:
             xx, yy = (val, cat) if opts.get("horizontal") else (cat, val)
-        pal = self.hue_palette(opts, hue)
+        pal = self.hue_palette(opts, hue, data)
         sns.boxplot(data=data, x=xx, y=yy, hue=hue, palette=pal,
                     width=opts.get("width", 0.8), ax=ax,
                     showfliers=not opts.get("points"))
@@ -56,6 +58,11 @@ class BoxPlot(PlotType):
             sns.stripplot(data=data, x=xx, y=yy, hue=hue, dodge=bool(hue),
                           palette=pal, color=None if hue else "0.25",
                           size=3, alpha=0.6, ax=ax, legend=False)
+        if len(ys) > 1:
+            (ax.set_xlabel if opts.get("horizontal") else ax.set_ylabel)(
+                "、".join(ys) if len(ys) <= 3 else "")
+            if not x:
+                (ax.set_ylabel if opts.get("horizontal") else ax.set_xlabel)("")
         self.finish_axes(ax, opts)
 
     @staticmethod
@@ -78,4 +85,4 @@ class BoxPlot(PlotType):
                 jitter = rng.uniform(-0.15, 0.15, len(arr)) + i
                 xy = (arr, jitter) if horizontal else (jitter, arr)
                 ax.scatter(*xy, s=4, color="0.25", alpha=0.5, rasterized=True)
-        (ax.set_xlabel if horizontal else ax.set_ylabel)("値")
+        (ax.set_xlabel if horizontal else ax.set_ylabel)("、".join(ys) if len(ys) <= 3 else "")

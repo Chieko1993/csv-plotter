@@ -1,15 +1,18 @@
 """4ページ目: 設定。"""
 from __future__ import annotations
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFontComboBox,
-                               QFormLayout, QHBoxLayout, QLabel, QPushButton,
-                               QSpinBox, QVBoxLayout, QWidget)
+                               QFormLayout, QHBoxLayout, QLabel, QMessageBox,
+                               QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
 from csv_plotter.plots.base import PALETTES
 from csv_plotter.settings import DEFAULTS, settings
 
 
 class SettingsPage(QWidget):
+    saved = Signal()   # 保存したら、開いているグラフの初期値にも反映する
+
     def __init__(self, apply_style, parent=None):
         super().__init__(parent)
         self.apply_style = apply_style
@@ -38,6 +41,11 @@ class SettingsPage(QWidget):
         self.speed = QLabel()
         form.addRow("グラフの文字", self.font_auto)
         form.addRow("フォント", self.font)
+        self.font_note = QLabel("")
+        self.font_note.setWordWrap(True)
+        form.addRow("", self.font_note)
+        self.font.currentFontChanged.connect(lambda *_: self._font_check())
+        self.font_auto.currentIndexChanged.connect(lambda *_: self._font_check())
         form.addRow("文字の大きさ", self.font_size)
         form.addRow("見た目 (seaborn の style)", self.theme)
         form.addRow("配色の初期値 (palette)", self.palette)
@@ -75,6 +83,7 @@ class SettingsPage(QWidget):
         self.encoding.setCurrentText(s["encoding"])
         self.preview_rows.setValue(int(s["preview_rows"]))
         self.speed.setText(f"{float(s['speed_factor']):.2f}（描画するたびに自動で調整）")
+        self._font_check()
 
     def save(self):
         s = settings
@@ -88,9 +97,32 @@ class SettingsPage(QWidget):
         s["preview_rows"] = self.preview_rows.value()
         s.save()
         self.apply_style()
+        self._font_check()
+        self.saved.emit()
         self.window().statusBar().showMessage("設定を保存しました（グラフは次の描画から反映）")
 
-    def reset(self):
+    def _font_check(self):
+        from csv_plotter.app import font_has_japanese, used_font
+        if self.font_auto.currentIndex() == 0:
+            self.font.setEnabled(False)
+            self.font_note.setText(f"いま使っているフォント: {used_font()}")
+            self.font_note.setStyleSheet("color: #555;")
+            return
+        self.font.setEnabled(True)
+        name = self.font.currentFont().family()
+        if font_has_japanese(name):
+            self.font_note.setText("日本語も表示できます")
+            self.font_note.setStyleSheet("color: #555;")
+        else:
+            self.font_note.setText(f"⚠ 「{name}」には日本語の文字がないので、日本語の列名が □ になります。"
+                                   "Meiryo / Yu Gothic などを選んでください")
+            self.font_note.setStyleSheet("color: #b00;")
+
+    def reset(self, confirm: bool = True):
+        if confirm and QMessageBox.question(
+                self, "初期値に戻す", "設定をすべて初期値に戻して保存します。よろしいですか？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
         speed = settings["speed_factor"]
         settings.values = dict(DEFAULTS)
         settings["speed_factor"] = speed

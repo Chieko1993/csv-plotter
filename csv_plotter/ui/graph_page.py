@@ -9,8 +9,8 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolb
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel,
-                               QMessageBox, QPushButton, QSplitter, QVBoxLayout,
-                               QWidget)
+                               QMessageBox, QPushButton, QSplitter,
+                               QVBoxLayout, QWidget)
 
 from csv_plotter import plots
 from csv_plotter.data import datetime_columns, numeric_columns
@@ -18,7 +18,23 @@ from csv_plotter.estimate import estimate, update_speed_factor
 from csv_plotter.render import render, save_figure
 from csv_plotter.settings import settings
 from csv_plotter.ui.options_tree import OptionsTree
+from csv_plotter.plots.base import COLUMN_KINDS, preferred_numeric
 from csv_plotter.ui.state import AppState, NodeCombo, busy
+
+
+class FitCanvas(FigureCanvasQTAgg):
+    """ウィンドウの大きさが変わるたびに余白を詰め直し、軸名や凡例が見切れないようにする。"""
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        fig = self.figure
+        if fig.axes:
+            try:
+                grid = getattr(fig, "_grid", None)   # pairplot は凡例を外に残したまま詰める
+                grid.tight_layout() if grid is not None else fig.tight_layout()
+            except Exception:  # noqa: BLE001  (小さすぎて詰められない時など)
+                pass
+            self.draw_idle()
 
 
 class GraphPage(QWidget):
@@ -27,7 +43,8 @@ class GraphPage(QWidget):
         self.state = state
         self.df: pd.DataFrame | None = None
         self.figure = Figure(figsize=(7, 5))
-        self.canvas = self.nav = None
+        self.main_figure = self.figure     # 散布図などはこの Figure を使い回す
+        self.canvas = self.nav = self.scroll = None
         self._last_est = None
 
         lay = QHBoxLayout(self)
@@ -44,7 +61,7 @@ class GraphPage(QWidget):
         self.kind = QComboBox()
         for cls in plots.all_plot_types():
             self.kind.addItem(cls.label, cls.key)
-        self.kind.currentIndexChanged.connect(self.rebuild_options)
+        self.kind.currentIndexChanged.connect(lambda *_: self.rebuild_options(keep=True))
         lv.addWidget(self.kind)
         self.options = OptionsTree()
         self.options.itemChanged.connect(lambda *_: self._schedule_estimate())
@@ -100,19 +117,51 @@ class GraphPage(QWidget):
         if err:
             self.est.setText(f"⚠ {err}")
         if changed_cols:
-            self.rebuild_options()
+            self.rebuild_options(keep=True)
         else:
             self.update_estimate()
 
-    def rebuild_options(self, *_):
+    def rebuild_options(self, *_, keep: bool = False, override: dict | None = None):
+        """オプション欄を作り直す。keep=True なら、今の値（タイトル・軸名・列など）を引き継ぐ。"""
         df = self.df
         cols = [str(c) for c in df.columns] if df is not None else []
         nums = numeric_columns(df) if df is not None else []
         dts = [str(c) for c in datetime_columns(df)] if df is not None else []
-        self.options.build(settings.apply_option_defaults(self.plot_type().all_options()),
-                           cols, nums, datetime_columns=dts)
+        options = settings.apply_option_defaults(self.plot_type().all_options())
+        values = {}
+        if keep and self.options.topLevelItemCount():
+            try:
+                old = self.options.values()
+            except Exception:  # noqa: BLE001
+                old = {}
+            kinds = {o.key: o.kind for o in options}
+            for k, v in old.items():
+                if k not in kinds or k == "max_points":   # 最大点数はグラフごとの初期値を使う
+                    continue
+                if kinds[k] in COLUMN_KINDS:   # 列はその列がまだあるときだけ
+                    if isinstance(v, list):
+                        v = [c for c in v if c in cols]
+                        if not v:
+                            continue
+                    elif v is not None and v not in cols:
+                        continue
+                values[k] = v
+        values.update(override or {})
+        pref = preferred_numeric(df) if df is not None else []
+        if df is not None and dts and "x" in {o.key for o in options} and "x" not in values:
+            if self.plot_type().key == "line":
+                values["x"] = dts[0]          # 日時の列があればトレンドの X は時刻に
+        self.options.build(options, cols, nums, values=values or None,
+                           datetime_columns=dts, preferred_columns=pref)
         self._last_opts = None
         self.update_estimate()
+
+    def apply_settings(self):
+        """設定ページで保存した初期値（配色・最大点数・dpi）を、開いているグラフにも反映する。"""
+        o = {"palette": settings["palette"], "dpi": int(settings["dpi"])}
+        if self.plot_type().downsample and self.plot_type().default_max_points == 100_000:
+            o["max_points"] = int(settings["max_points"])
+        self.rebuild_options(keep=True, override=o)
 
     # ---------- 見積もり ----------
     def _schedule_estimate(self):
@@ -147,12 +196,13 @@ class GraphPage(QWidget):
 
     # ---------- 描画・保存 ----------
     def _set_canvas(self, fig: Figure):
-        for w in (self.nav, self.canvas):
+        for w in (self.nav, self.scroll, self.canvas):
             if w is not None:
                 self.plot_layout.removeWidget(w)
                 w.deleteLater()
+        self.scroll = None
         self.figure = fig
-        self.canvas = FigureCanvasQTAgg(fig)
+        self.canvas = FitCanvas(fig)
         self.nav = NavigationToolbar2QT(self.canvas, self.plot_area)
         self.plot_layout.addWidget(self.nav)
         self.plot_layout.addWidget(self.canvas, 1)
@@ -167,19 +217,32 @@ class GraphPage(QWidget):
         t0 = time.perf_counter()
         try:
             with busy():
-                fig = render(cls, self.df, opts, None if cls.figure_level else self.figure)
+                if not cls.figure_level and self.figure is not self.main_figure:
+                    self._set_canvas(self.main_figure)
+                fig = render(cls, self.df, opts, None if cls.figure_level else self.main_figure)
                 if fig is not self.figure:
                     self._set_canvas(fig)
                 self.canvas.draw()
+                try:   # 画面の大きさと文字の大きさが決まってから詰め直す（見切れ防止）
+                    grid = getattr(fig, "_grid", None)
+                    grid.tight_layout() if grid is not None else fig.tight_layout()
+                except Exception:  # noqa: BLE001
+                    pass
+                self.canvas.draw()
         except Exception as e:  # noqa: BLE001
-            QMessageBox.critical(self, "描画エラー", f"{type(e).__name__}: {e}")
+            msg = str(e) if isinstance(e, ValueError) else f"{type(e).__name__}: {e}"
+            QMessageBox.critical(self, "描画エラー", msg)
             return
+        notes = getattr(fig, "_notes", [])
         actual = time.perf_counter() - t0
         settings["speed_factor"] = update_speed_factor(float(settings["speed_factor"]),
                                                        est.seconds, actual)
         settings.save()
         self.update_estimate()
-        self.est.setText(self.est.text() + f"\n前回の実測: {actual:.1f} 秒")
+        self.est.setText(self.est.text() + f"\n前回の実測: {actual:.1f} 秒"
+                         + "".join(f"\n⚠ {n}" for n in notes))
+        if notes:
+            self.est.setStyleSheet("color: #b45f06;")
 
     def save(self):
         nid = self.combo.current_id()
@@ -196,6 +259,7 @@ class GraphPage(QWidget):
             with busy():
                 save_figure(self.figure, path, dpi=int(o.get("dpi", 200) or 200), size=size)
         except Exception as e:  # noqa: BLE001
+            self.window().statusBar().showMessage("保存できませんでした")
             QMessageBox.critical(self, "保存エラー", str(e))
             return
         self.window().statusBar().showMessage(f"保存しました: {path}")

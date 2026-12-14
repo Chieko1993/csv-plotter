@@ -168,3 +168,106 @@ def test_label_and_tick_rotation():
     assert left.yaxis.label.get_rotation() == 0.0
     bottom = [a for a in fig.axes if a.get_xlabel()][0]
     assert bottom.xaxis.get_major_ticks()[0].label1.get_rotation() == 45.0
+
+
+# ---- テスト報告（グラフ）----
+def _survey():
+    import numpy as np
+    import pandas as pd
+    rng = np.random.default_rng(1)
+    n = 200
+    return pd.DataFrame({"回答者ID": range(1, n + 1), "学年": rng.choice([4, 3, 1, 2], n),
+                         "勉強時間_h": rng.uniform(0, 5, n), "GPA": rng.uniform(1, 4, n).round(2),
+                         "満足度": rng.integers(1, 6, n)})
+
+
+def _render(key, df, **o):
+    from csv_plotter import plots
+    from csv_plotter.options import defaults
+    from csv_plotter.render import render
+    cls = plots.get(key)
+    return render(cls, df, {**defaults(cls.all_options()), **o})
+
+
+def test_grid_off_really_hides_grid():
+    fig = _render("scatter", _survey(), x="勉強時間_h", y="GPA", grid=False)
+    ax = fig.axes[0]
+    assert not any(l.get_visible() for l in ax.get_xgridlines())
+
+
+def test_category_order_and_reg_line_colors_match():
+    import matplotlib.colors as mc
+    fig = _render("scatter", _survey(), x="勉強時間_h", y="GPA", hue="学年", reg=True)
+    ax = fig.axes[0]
+    leg = [t.get_text() for t in ax.get_legend().get_texts()]
+    assert leg == ["1", "2", "3", "4"]
+    pts = ax.collections[0]
+    # 線の色の順番 = 凡例の順番
+    line_colors = [mc.to_hex(l.get_color()) for l in ax.get_lines()]
+    hcols = [mc.to_hex(h.get_facecolor()[0] if hasattr(h, "get_facecolor") else h.get_color())
+             for h in ax.get_legend().legend_handles]
+    assert line_colors[:4] == hcols[:4]
+
+
+def test_continuous_hue_keeps_legend_small():
+    fig = _render("scatter", _survey(), x="勉強時間_h", y="満足度", hue="GPA")
+    assert len(fig.axes[0].get_legend().get_texts()) <= 12
+
+
+def test_box_too_many_groups_is_an_error():
+    import pytest
+    with pytest.raises(ValueError, match="多すぎます"):
+        _render("box", _survey(), ys=["勉強時間_h"], x="GPA")
+
+
+def test_hist_discrete_and_japanese_ylabel():
+    fig = _render("hist", _survey(), cols=["満足度"], discrete=True)
+    assert fig.axes[0].get_ylabel() == "度数"
+    fig = _render("hist", _survey(), cols=["満足度"], hue="学年", multiple="100%積み上げ")
+    assert fig.axes[0].get_ylabel() == "割合"
+
+
+def test_axis_range_must_be_number_and_log_needs_positive():
+    import pytest
+    with pytest.raises(ValueError, match="数字以外"):
+        _render("scatter", _survey(), x="勉強時間_h", y="GPA", xmin="abc")
+    import pandas as pd
+    with pytest.raises(ValueError, match="対数"):
+        _render("scatter", pd.DataFrame({"a": [0, 1, 2], "b": [1, 2, 3]}), x="a", y="b", logx=True)
+
+
+def test_line_zigzag_note_and_multi_y_label():
+    import pandas as pd
+    df = pd.DataFrame({"経過": [0, 1, 2] * 3, "実験": [1] * 3 + [2] * 3 + [3] * 3,
+                       "液面": range(9), "フロート": range(9)})
+    fig = _render("line", df, x="経過", ys=["液面", "フロート"])
+    assert any("色分け" in n for n in fig._notes)
+    assert fig.axes[0].get_ylabel() == "液面、フロート"
+    assert fig.axes[0].get_legend().get_title().get_text() == ""
+
+
+def test_pairplot_default_vars_skip_id_and_saves_at_natural_size(tmp_path):
+    from PIL import Image
+    from csv_plotter.render import save_figure
+    fig = _render("pairplot", _survey(), hue="学年")
+    labels = {a.get_xlabel() for a in fig.axes}
+    assert "回答者ID" not in labels
+    nat = fig._natural_size
+    fig.set_size_inches(4, 3)            # 画面に押し込まれた状態
+    save_figure(fig, tmp_path / "p.png", dpi=50)
+    w, h = Image.open(tmp_path / "p.png").size
+    assert w > 4 * 50 * 1.5
+
+
+def test_preferred_numeric_puts_ids_last():
+    from csv_plotter.plots.base import preferred_numeric
+    order = preferred_numeric(_survey())
+    assert order[0] in ("勉強時間_h", "GPA") and order[-1] == "回答者ID"
+
+
+def test_replace_node():
+    import pandas as pd
+    from csv_plotter import ops
+    out = ops.get("replace")().apply(pd.DataFrame({"性別": [1, 2, 1]}),
+                                     {"columns": ["性別"], "mapping": "1＝男性、2=女性"})
+    assert out["性別"].tolist() == ["男性", "女性", "男性"]

@@ -5,7 +5,7 @@ import seaborn as sns
 
 from csv_plotter.options import Option
 from csv_plotter.plots import register
-from csv_plotter.plots.base import PlotType
+from csv_plotter.plots.base import MAX_GROUPS, PlotType
 
 INDEX = "(行番号)"
 
@@ -37,6 +37,7 @@ class LinePlot(PlotType):
             raise ValueError("Y軸の列を1つ以上チェックしてください")
         x, hue = opts.get("x"), opts.get("hue")
         df = self.as_category(df, hue).reset_index(names=INDEX)
+        pal = self.hue_palette(opts, hue, df)
         if x is None:
             x = INDEX
         est = {"そのまま結ぶ": None, "平均": "mean", "中央値": "median"}[
@@ -47,18 +48,34 @@ class LinePlot(PlotType):
             err = None
         kw = dict(estimator=est, errorbar=err, marker="o" if opts.get("markers") else None,
                   linewidth=opts.get("linewidth", 1.5), ax=ax, sort=True)
+        if est is None and x != INDEX:
+            self._check_zigzag(df, x, hue)
         if len(ys) == 1:
-            sns.lineplot(data=df, x=x, y=ys[0], hue=hue,
-                         palette=self.hue_palette(opts, hue), **kw)
+            sns.lineplot(data=df, x=x, y=ys[0], hue=hue, palette=pal, **kw)
         else:
             long = self.melt(df, ys, [x, hue])
             if hue:
-                sns.lineplot(data=long, x=x, y="値", hue=hue, style="系列",
-                             palette=opts.get("palette"), **kw)
+                sns.lineplot(data=long, x=x, y="値", hue=hue, style="系列", palette=pal, **kw)
             else:
                 sns.lineplot(data=long, x=x, y="値", hue="系列",
-                             palette=opts.get("palette"), **kw)
+                             palette=sns.color_palette(opts.get("palette"), len(ys)), **kw)
+            ax.set_ylabel("、".join(ys) if len(ys) <= 3 else "")
         if x == INDEX:
             ax.set_xlabel("行番号")
         self.date_axis(ax, df, x)
         self.finish_axes(ax, opts)
+
+    def _check_zigzag(self, df, x, hue):
+        """同じ X に複数の行（実験1〜3回目など）があると、線が往復してギザギザになる。"""
+        keys = [x] + ([hue] if hue else [])
+        if not df.duplicated(keys).any():
+            return
+        hint = ""
+        for c in df.columns:
+            if c in keys or c == INDEX or df[c].nunique() > MAX_GROUPS or df[c].nunique() < 2:
+                continue
+            if not df.duplicated(keys + [c]).any():
+                hint = f"「{c}」で色分けすると、1本ずつの線になります。"
+                break
+        self.notes.append("同じ X に複数の値があるので、線が往復しています。" + hint +
+                          "または『同じXが複数あるとき』を平均にしてください")

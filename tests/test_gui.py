@@ -112,7 +112,7 @@ def test_delete_node_and_settings_page(win, csv):
     sp.save()
     from csv_plotter.settings import settings
     assert settings["max_points"] == 5000
-    sp.reset()
+    sp.reset(confirm=False)
 
 
 def test_query_added_first_then_wired(win, csv):
@@ -241,3 +241,23 @@ def test_unsaved_flow_asks_before_close(win, csv, monkeypatch):
                         staticmethod(lambda *a, **k: asked.append(1) or QMessageBox.Cancel))
     assert win.confirm_discard() is False and asked
     win.ask_before_close = False
+
+
+def test_graph_settings_survive_kind_switch_and_pairplot_scrolls(win, csv):
+    src = win.load(csv)
+    win.tabs.setCurrentWidget(win.graph_page)
+    gp = win.graph_page
+    gp.combo.set_id(src)
+    gp._load_source()
+    tree = gp.options
+    title = [tree.itemWidget(it, 1) for it in _items(tree) if it.text(0) == "タイトル"][0]
+    title.setText("液面の変化")
+    gp.kind.setCurrentIndex(gp.kind.findData("line"))
+    assert gp.options.values()["title"] == "液面の変化"
+    gp.kind.setCurrentIndex(gp.kind.findData("pairplot"))
+    gp.draw()
+    gp.canvas.resize(500, 400)                   # 小さい画面でも詰め直して見切れない
+    assert getattr(gp.figure, "_grid", None) is not None
+    gp.kind.setCurrentIndex(gp.kind.findData("scatter"))
+    gp.draw()
+    assert gp.figure is gp.main_figure
