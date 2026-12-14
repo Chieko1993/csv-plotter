@@ -29,8 +29,38 @@ def setup_style() -> None:
     plt.rcParams["axes.unicode_minus"] = False
 
 
+def _install_error_log() -> None:
+    """pythonw.exe で起動するとエラーが見えないので、ログとダイアログに出す。"""
+    import traceback
+    from pathlib import Path
+
+    from csv_plotter.settings import config_path
+
+    log = Path(config_path()).with_name("error.log")
+
+    def hook(exc_type, exc, tb):
+        text = "".join(traceback.format_exception(exc_type, exc, tb))
+        try:
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(text + "\n")
+        except OSError:
+            pass
+        try:
+            from PySide6.QtWidgets import QApplication, QMessageBox
+            if QApplication.instance() is not None:
+                QMessageBox.critical(None, "CSV Plotter エラー",
+                                     f"{exc_type.__name__}: {exc}\n\n詳細: {log}")
+        except Exception:  # noqa: BLE001
+            pass
+
+    sys.excepthook = hook
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
+    if not os.environ.get("CSV_PLOTTER_SMOKE"):
+        _install_error_log()
     setup_style()
     app = QApplication(argv)
     from csv_plotter.ui.main_window import MainWindow

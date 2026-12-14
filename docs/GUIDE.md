@@ -4,21 +4,36 @@
 
 1. `CSVPlotter-v<バージョン>-win64.zip` を受け取る
    （GitHub の Releases →「最新ビルド (main)」からダウンロード）
-2. zip を右クリック →「すべて展開」。置き場所は `ドキュメント` の下など、自分のフォルダで OK
-3. 展開した `CSVPlotter\CSVPlotter.exe` をダブルクリック
+2. 展開する前に、zip を右クリック →「プロパティ」→ 下の「許可する」（英語版は Unblock）に
+   チェック → OK（チェック欄がなければそのままで OK）
+3. zip を右クリック →「すべて展開」。置き場所は `ドキュメント` の下など、自分のフォルダで OK
+4. 展開した `CSVPlotter\CSVPlotter.bat` をダブルクリック
 
-- `_internal` フォルダは exe と同じ場所に置いたままにしてください（中身ごと必要です）
-- 展開する前に、zip を右クリック →「プロパティ」→ 下の「許可する」（英語版は Unblock）に
-  チェック → OK としておくと、警告が出にくくなります
-- 初回に「Windows によって PC が保護されました」（英語版は Windows protected your PC）と
-  出たら、「詳細情報」（More info）→「実行」（Run anyway）を押します。2回目からは出ません。
-  署名のない新しい exe では必ず出る警告で、ウイルスと判定されたわけではありません
-- 会社の規定で実行できない場合は、情報システム部門に許可リストへの登録を頼んでください
-  （「PyInstaller で作った社内ツール。ソースは GitHub で公開している」と伝えると早いです）。
-  exe のプロパティ →「詳細」タブに製品名とバージョンが入っています
-- 圧縮した自己展開形式 (onefile) や UPX 圧縮を使っていないので、ウイルス対策ソフトに
-  消されにくい作りにしています
-- アンインストールはフォルダを消すだけです。設定は `%APPDATA%\csv-plotter\settings.json`
+### 中身と仕組み
+```
+CSVPlotter\
+  CSVPlotter.bat         ← これで起動
+  CSVPlotter_debug.bat   ← 起動しないときの確認用（黒い画面にエラーが出ます）
+  python\                公式の「埋め込み版 Python」（python.org 配布、Python 財団の署名付き）
+    Lib\site-packages\  pandas / seaborn / matplotlib / PySide6
+  app\csv_plotter\       アプリ本体（Python のソースそのまま）
+```
+- 自作の exe は入っていません。起動するのは署名付きの `pythonw.exe` なので、
+  SmartScreen（「Windows によって PC が保護されました」）に止められにくい作りです
+- PC に Python をインストールするわけではありません。フォルダを消せばきれいに消えます
+- 設定とエラーログは `%APPDATA%\csv-plotter\` に保存されます（`settings.json`, `error.log`）
+
+### それでも止められたとき
+- 「Windows によって PC が保護されました」（Windows protected your PC）が出て
+  「実行」（Run anyway）ボタンがない場合は、会社の設定でブロックされています。
+  PowerShell で展開済みフォルダの目印を外すと動くことがあります:
+  `Get-ChildItem -Recurse .\CSVPlotter | Unblock-File`
+- bat が止められる場合は、`CSVPlotter` フォルダのアドレス欄に `powershell` と入力して Enter し、
+  次を実行しても起動できます（署名付きの pythonw.exe を直接起動します）:
+  `.\python\pythonw.exe -m csv_plotter`
+- 会社の規定で実行できない場合は、情報システム部門に許可を頼んでください
+  （「python.org の公式 Python と、GitHub で公開しているソースの社内ツール」と伝えると早いです）
+- 予備として、PyInstaller で作った exe 版（`...-win64-exe.zip`）も Releases に置いています
 
 ## 2. 画面
 
