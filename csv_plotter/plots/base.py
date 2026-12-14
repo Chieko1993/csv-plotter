@@ -26,7 +26,54 @@ LOOK_OPTIONS: tuple[Option, ...] = (
            choices=["best", "upper right", "upper left", "lower right",
                     "lower left", "outside"], group="体裁"),
     Option("grid", "グリッド線", "bool", default=True, group="体裁"),
+    Option("label_fontsize", "軸名の文字サイズ (0=自動)", "float", default=0.0,
+           minimum=0, maximum=40, step=1, group="体裁"),
+    Option("tick_fontsize", "目盛りの文字サイズ (0=自動)", "float", default=0.0,
+           minimum=0, maximum=40, step=1, group="体裁"),
+    Option("xlabel_rotation", "X軸名の角度", "float", default=0.0,
+           minimum=-90, maximum=90, step=15, group="体裁"),
+    Option("ylabel_rotation", "Y軸名の角度 (90=縦書き, 0=横書き)", "float", default=90.0,
+           minimum=-90, maximum=90, step=15, group="体裁",
+           help="pairplot で左の軸名が重なるときは 0 (横書き) や 45 にすると読みやすくなります"),
+    Option("xtick_rotation", "X目盛りの角度", "float", default=0.0,
+           minimum=-90, maximum=90, step=15, group="体裁",
+           help="数字が横に重なるときは 45 や 90 に"),
+    Option("ytick_rotation", "Y目盛りの角度", "float", default=0.0,
+           minimum=-90, maximum=90, step=15, group="体裁"),
 )
+
+
+def apply_fonts(fig, opts: dict[str, Any]) -> bool:
+    """全部の軸の「軸名」「目盛り」の文字サイズと角度をそろえて変える。変えたら True。"""
+    lab = float(opts.get("label_fontsize") or 0)
+    tick = float(opts.get("tick_fontsize") or 0)
+    xl = float(opts.get("xlabel_rotation", 0) or 0)
+    yl = float(opts.get("ylabel_rotation", 90) if opts.get("ylabel_rotation") is not None else 90)
+    xt = float(opts.get("xtick_rotation", 0) or 0)
+    yt = float(opts.get("ytick_rotation", 0) or 0)
+    if not lab and not tick and not xl and yl == 90 and not xt and not yt:
+        return False
+    for ax in fig.axes:
+        if lab:
+            ax.xaxis.label.set_fontsize(lab)
+            ax.yaxis.label.set_fontsize(lab)
+        if tick:
+            ax.tick_params(axis="both", labelsize=tick)
+        if xl:
+            ax.xaxis.label.set_rotation(xl)
+        if yl != 90:
+            # 横書きに近いときは右寄せにして目盛りの数字とぶつからないようにする
+            ax.yaxis.label.set_rotation(yl)
+            ax.yaxis.label.set_horizontalalignment("right" if abs(yl) < 60 else "center")
+            ax.yaxis.label.set_verticalalignment("center")
+        if xt:
+            ax.tick_params(axis="x", labelrotation=xt)
+            for t in ax.get_xticklabels():
+                t.set_horizontalalignment("right" if 0 < xt < 90 else
+                                          "left" if -90 < xt < 0 else "center")
+        if yt:
+            ax.tick_params(axis="y", labelrotation=yt)
+    return True
 AXIS_OPTIONS: tuple[Option, ...] = (
     Option("xlabel", "X軸ラベル (空=列名)", "text", default="", group="軸"),
     Option("ylabel", "Y軸ラベル (空=列名)", "text", default="", group="軸"),

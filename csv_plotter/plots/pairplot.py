@@ -6,7 +6,7 @@ import seaborn as sns
 
 from csv_plotter.options import Option
 from csv_plotter.plots import register
-from csv_plotter.plots.base import PlotType
+from csv_plotter.plots.base import PlotType, apply_fonts
 
 
 AUTO_MAX_VARS = 6
@@ -37,6 +37,11 @@ class PairPlot(PlotType):
         Option("diag_kind", "対角の種類", "choice", default="auto",
                choices=["auto", "hist", "kde"]),
         Option("corner", "下三角のみ", "bool", default=False),
+        Option("size", "点の大きさ (散布図の s)", "float", default=15.0, minimum=0.5,
+               maximum=500, step=1, group="体裁",
+               help="非対角が scatter / reg のときの点の面積。点が多いときは小さくすると見やすい"),
+        Option("alpha", "点の透明度", "float", default=0.8, minimum=0.05, maximum=1.0,
+               step=0.05, group="体裁"),
         Option("height", "1マスの大きさ(inch)", "float", default=2.0,
                minimum=1.0, maximum=6.0, step=0.5, group="体裁"),
     )
@@ -47,13 +52,20 @@ class PairPlot(PlotType):
         vars_ = pair_vars(df, opts)
         if not vars_:
             raise ValueError("数値の列がありません")
+        kind = opts.get("kind", "scatter")
+        pts = {"s": float(opts.get("size", 15.0)), "alpha": float(opts.get("alpha", 0.8)),
+               "rasterized": True}
+        plot_kws = (pts if kind == "scatter"
+                    else {"scatter_kws": pts} if kind == "reg" else None)
         g = sns.pairplot(
             df, vars=vars_, hue=hue,
-            kind=opts.get("kind", "scatter"), diag_kind=opts.get("diag_kind", "auto"),
+            kind=kind, diag_kind=opts.get("diag_kind", "auto"),
             corner=bool(opts.get("corner")), height=float(opts.get("height", 2.0)),
             palette=self.hue_palette(opts, hue),
-            plot_kws={"rasterized": True} if opts.get("kind", "scatter") == "scatter" else None,
+            plot_kws=plot_kws,
         )
+        if apply_fonts(g.figure, opts):
+            g.tight_layout()  # 角度や文字サイズを変えたら余白を詰め直す（凡例は外に残す）
         if opts.get("title"):
             g.figure.suptitle(opts["title"], y=1.02)
         if g.legend is not None and not opts.get("legend", True):
