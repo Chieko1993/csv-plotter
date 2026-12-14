@@ -83,6 +83,7 @@ class Node:
     inputs: list[int | None] = field(default_factory=list)
     pos: tuple[float, float] = (0.0, 0.0)
     enabled: bool = True                       # False なら入力をそのまま通す
+    name: str = ""                             # ユーザーが付けた名前（空=なし）
 
     @property
     def is_source(self) -> bool:
@@ -155,6 +156,10 @@ class Graph:
     def set_opts(self, nid: int, opts: dict[str, Any]) -> None:
         self.nodes[nid].opts = dict(opts)
         self.invalidate(nid)
+
+    def set_name(self, nid: int, name: str) -> None:
+        """名前は計算に関係しないので、結果のキャッシュは消さない。"""
+        self.nodes[nid].name = " ".join(str(name).split())[:60]
 
     def set_enabled(self, nid: int, enabled: bool) -> None:
         self.nodes[nid].enabled = enabled
@@ -280,6 +285,8 @@ class Graph:
         for i in ids:
             n = self.nodes[i]
             var = f"df{i}"
+            if n.name:
+                lines.append(f"# {n.name}")
             if n.is_source:
                 kw = read_csv_kwargs(n.opts)
                 if (n.opts.get("encoding") or "auto") != "auto":
@@ -305,7 +312,8 @@ class Graph:
     def to_dict(self) -> dict:
         return {"version": 1, "nodes": [
             {"id": n.id, "key": n.key, "opts": n.opts, "inputs": n.inputs,
-             "pos": list(n.pos), "enabled": n.enabled} for n in self.nodes.values()]}
+             "pos": list(n.pos), "enabled": n.enabled, "name": n.name}
+            for n in self.nodes.values()]}
 
     @classmethod
     def from_dict(cls, data: dict) -> "Graph":
@@ -315,6 +323,7 @@ class Graph:
             n.inputs = list(d.get("inputs", n.inputs))[: n.n_inputs]
             n.inputs += [None] * (n.n_inputs - len(n.inputs))
             n.enabled = d.get("enabled", True)
+            n.name = str(d.get("name") or "")
         return g
 
     def save(self, path: str) -> None:

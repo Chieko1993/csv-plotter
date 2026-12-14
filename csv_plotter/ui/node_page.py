@@ -155,6 +155,15 @@ class NodePage(QWidget):
         self.help_btn.clicked.connect(self._open_help)
         head.addWidget(self.help_btn)
         sv.addLayout(head)
+        name_row = QHBoxLayout()
+        name_row.addWidget(QLabel("名前"))
+        self.name_edit = QLineEdit()
+        self.name_edit.setPlaceholderText("このノードに名前を付ける（例: 2026年12月だけ）。F2 でここへ")
+        self.name_edit.setMaxLength(60)
+        self.name_edit.setClearButtonEnabled(True)
+        self.name_edit.editingFinished.connect(self._name_edited)
+        name_row.addWidget(self.name_edit, 1)
+        sv.addLayout(name_row)
         self.summary = QLabel("")
         self.summary.setWordWrap(True)
         sv.addWidget(self.summary)
@@ -216,7 +225,8 @@ class NodePage(QWidget):
         # その欄の取り消し・コピーとして動く）
         for key, slot in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                           ("Ctrl+Shift+Z", self.redo), (QKeySequence.Copy, self.copy_nodes),
-                          (QKeySequence.Paste, self.paste_nodes), ("Ctrl+D", self.duplicate)):
+                          (QKeySequence.Paste, self.paste_nodes), ("Ctrl+D", self.duplicate),
+                          ("F2", self.rename_current)):
             sc = QShortcut(QKeySequence(key), self.view)
             sc.setContext(Qt.WidgetWithChildrenShortcut)
             sc.activated.connect(slot)
@@ -284,7 +294,7 @@ class NodePage(QWidget):
         self._clipboard = {"nodes": [
             {"id": i, "key": g.nodes[i].key, "opts": copy.deepcopy(g.nodes[i].opts),
              "inputs": list(g.nodes[i].inputs), "pos": tuple(g.nodes[i].pos),
-             "enabled": g.nodes[i].enabled} for i in ids]}
+             "enabled": g.nodes[i].enabled, "name": g.nodes[i].name} for i in ids]}
         self.msg.setText(f"{len(ids)} 個のノードをコピーしました")
 
     def paste_nodes(self):
@@ -299,6 +309,8 @@ class NodePage(QWidget):
             new = self.scene.add_node(d["key"], QPointF(d["pos"][0] + 40, d["pos"][1] + 100),
                                       opts=copy.deepcopy(d["opts"]), auto_connect=False)
             g.nodes[new].enabled = d["enabled"]
+            g.nodes[new].name = d.get("name", "")
+            self.scene.items_by_id[new].refresh()
             mapping[d["id"]] = new
         for d in items:   # コピーしたノード同士の線はそのまま、外からの入力も元の入力につなぐ
             for port, s in enumerate(d["inputs"]):
@@ -442,6 +454,10 @@ class NodePage(QWidget):
             w.setEnabled(has)
         if not has:
             self.title.setText("ノードを選んでください")
+            self.name_edit.blockSignals(True)
+            self.name_edit.clear()
+            self.name_edit.blockSignals(False)
+            self.name_edit.setEnabled(False)
             self.summary.setText("左の一覧からダブルクリック（またはドラッグ）でノードを追加し、"
                                  "出力 ● から入力 ● へドラッグしてつなぎます。")
             self.options.clear()
@@ -452,6 +468,11 @@ class NodePage(QWidget):
         n = self.state.graph.nodes[nid]
         self.bookmarks.set_key(n.key)
         self.title.setText(f"{n.key}  #{nid}")
+        self.name_edit.setEnabled(True)
+        if self.name_edit.text() != n.name:
+            self.name_edit.blockSignals(True)
+            self.name_edit.setText(n.name)
+            self.name_edit.blockSignals(False)
         self.summary.setText("CSV を読み込みます" if n.is_source else ops.get(n.key).summary)
         self.enabled.blockSignals(True)
         self.enabled.setChecked(n.enabled)
@@ -540,6 +561,24 @@ class NodePage(QWidget):
         self._show_result(nid)
         if n.is_source:
             self._show_settings(nid)
+
+    # ---------- ノードの名前 ----------
+    def _name_edited(self):
+        nid = self.current
+        if nid is None or nid not in self.state.graph.nodes:
+            return
+        n = self.state.graph.nodes[nid]
+        new = " ".join(self.name_edit.text().split())
+        if new == n.name:
+            return
+        self.state.graph.set_name(nid, new)
+        self.scene.items_by_id[nid].refresh()
+        self.state.graph_changed.emit()     # グラフページの選択欄の表示と「元に戻す」のため
+
+    def rename_current(self):
+        if self.current is not None:
+            self.name_edit.setFocus()
+            self.name_edit.selectAll()
 
     # ---------- 式のお気に入り ----------
     def _current_expr(self) -> str:

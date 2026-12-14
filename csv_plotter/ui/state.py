@@ -68,7 +68,8 @@ class AppState(QObject):
         n = self.graph.nodes[nid]
         df = self.graph.cached(nid)
         shape = f"  ({len(df):,} 行 × {len(df.columns)} 列)" if df is not None else ""
-        return f"#{nid} {n.key}{shape}"
+        name = f"{n.name} [{n.key}]" if n.name else n.key
+        return f"#{nid} {name}{shape}"
 
 
 class NodeCombo(QComboBox):

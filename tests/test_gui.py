@@ -379,3 +379,39 @@ def test_expression_bookmarks(win, csv):
     # read_csv などでは表示しない
     np_._node_selected(src)
     assert bar.isHidden()
+
+
+def test_node_name(win, csv, tmp_path):
+    """ノードに名前を付けられ、グラフの選択欄・保存・コピペ・元に戻すに反映される。"""
+    from csv_plotter.graph.model import Graph
+    src = win.load(csv)
+    np_ = win.node_page
+    q = np_.add_node("query")
+    win.state.graph.connect(src, q, 0)
+    np_._node_selected(q)
+    np_.name_edit.setText("  12月  だけ ")
+    np_.name_edit.editingFinished.emit()
+    n = win.state.graph.nodes[q]
+    assert n.name == "12月 だけ" and n.key == "query"
+    assert win.state.label(q).startswith(f"#{q} 12月 だけ [query]")
+    assert "12月 だけ" in np_.scene.items_by_id[q].toolTip()
+    assert "# 12月 だけ" in win.state.graph.script()
+    np_.scene.views()[0].viewport().grab()          # 名前つきで描いてもエラーにならない
+    # 保存して読み直しても残る
+    p = tmp_path / "f.json"
+    win.state.graph.save(str(p))
+    assert Graph.load(str(p)).nodes[q].name == "12月 だけ"
+    # コピペで名前も残る
+    np_.scene.select(q)
+    np_.copy_nodes()
+    np_.paste_nodes()
+    pasted = max(win.state.graph.nodes)
+    assert win.state.graph.nodes[pasted].name == "12月 だけ"
+    # 元に戻すと名前も1手ずつ戻る
+    np_._node_selected(q)
+    np_.name_edit.setText("別の名前")
+    np_.name_edit.editingFinished.emit()
+    np_.scene.select(q)
+    np_.undo()
+    assert win.state.graph.nodes[q].name == "12月 だけ"
+    assert np_.name_edit.text() == "12月 だけ"

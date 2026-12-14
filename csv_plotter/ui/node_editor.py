@@ -136,15 +136,23 @@ class NodeItem(QGraphicsObject):
         self.out_port.setPos(self.w, self.h / 2)
         self.setToolTip(self._tooltip())
 
+    def refresh(self) -> None:
+        """名前などが変わったとき。"""
+        self.setToolTip(self._tooltip())
+        self.update()
+
     def _tooltip(self) -> str:
         n = self._scene.graph.nodes[self.nid]
         if n.is_source:
-            return "read_csv: CSV を読み込む"
+            return (f"{n.name}\n" if n.name else "") + "read_csv: CSV を読み込む"
         cls = ops.get(n.key)
-        return f"{cls.key}: {cls.summary}\nヘルプ: {cls.doc_url()}"
+        head = f"{n.name}\n" if n.name else ""
+        return f"{head}{cls.key}: {cls.summary}\nヘルプ: {cls.doc_url()}"
+
+    NAME_H = 18   # 箱の上に名前を書く分の高さ
 
     def boundingRect(self):
-        return QRectF(-2, -2, self.w + 4, self.h + 4)
+        return QRectF(-2, -2 - self.NAME_H, max(self.w, 2 * W) + 4, self.h + 4 + self.NAME_H)
 
     @staticmethod
     def title_text(n) -> str:
@@ -188,6 +196,14 @@ class NodeItem(QGraphicsObject):
         p.drawText(head_r, Qt.AlignVCenter | Qt.AlignLeft,
                    QFontMetrics(tf).elidedText(self.title_text(n), Qt.ElideRight,
                                                int(head_r.width())))
+        if n.name:   # 付けた名前は箱の上に（箱の中の pandas 名はそのまま）
+            nf = QFont(tf)
+            nf.setPixelSize(13)
+            p.setPen(QColor("#1a237e"))
+            p.setFont(nf)
+            p.drawText(QRectF(2, -self.NAME_H, max(W, 2 * 210) - 4, self.NAME_H - 2),
+                       Qt.AlignBottom | Qt.AlignLeft,
+                       QFontMetrics(nf).elidedText(n.name, Qt.ElideRight, max(W, 2 * 210) - 4))
         p.setPen(QColor("#b00") if self.error else QColor("#333"))
         p.setFont(bf)
         multi = len(self.in_ports) > 1
