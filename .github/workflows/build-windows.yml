@@ -42,16 +42,20 @@ jobs:
           $p = Start-Process -FilePath dist\CSVPlotter\CSVPlotter.exe -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "smoke test failed: $($p.ExitCode)" }
 
-      - name: Zip
+      - name: Zip (ファイル名にバージョンを入れる)
         shell: pwsh
-        run: Compress-Archive -Path dist\CSVPlotter -DestinationPath CSVPlotter-windows.zip
+        run: |
+          $v = (Select-String -Path csv_plotter\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          $name = "CSVPlotter-v$v-win64.zip"
+          Compress-Archive -Path dist\CSVPlotter -DestinationPath $name
+          "ZIP=$name" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       # Actions の保存容量が上限のときもビルド自体は成功扱いにする
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
           name: CSVPlotter-windows
-          path: CSVPlotter-windows.zip
+          path: ${{ env.ZIP }}
           retention-days: 3
 
       # main の最新ビルドは Releases の "latest-build" に常に置き直す
@@ -63,7 +67,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest-build --yes --cleanup-tag || true
-          gh release create latest-build CSVPlotter-windows.zip --prerelease \
+          gh release create latest-build "$ZIP" --prerelease \
             --target "${GITHUB_SHA}" --title "最新ビルド (main)" \
             --notes "main ブランチの最新コミット ${GITHUB_SHA} から自動ビルドしたものです。"
 
@@ -71,4 +75,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create ${{ github.ref_name }} CSVPlotter-windows.zip --generate-notes
+        run: gh release create ${{ github.ref_name }} "$env:ZIP" --generate-notes

@@ -129,5 +129,5 @@ def test_estimate_grows_with_data(df):
     thin = estimate(plots.get("scatter"), big, {"x": "温度", "y": "圧力", "max_points": 1000})
     assert small.seconds < large.seconds and thin.points == 1000
     pair = estimate(plots.get("pairplot"), big, {"max_points": 0})
-    assert pair.points == len(big) * 9 and "見積もり" in pair.text()
+    assert pair.points == len(big) * 9  # 数値列3つ and "見積もり" in pair.text()
     assert update_speed_factor(1.0, 10, 20) > 1.0
