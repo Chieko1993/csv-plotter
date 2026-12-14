@@ -9,8 +9,8 @@
 
 ## 使い方（Windows）
 
-1. GitHub の **Actions → Build Windows exe** の最新の成功した実行から
-   `CSVPlotter-windows` をダウンロード（タグを打った場合は Releases にも置かれます）
+1. GitHub の **Releases → 「最新ビルド (main)」** から `CSVPlotter-windows.zip` をダウンロード
+   （バージョンのタグを打った場合はそのバージョンの Release にも置かれます）
 2. zip を展開して、好きな場所（例: `ドキュメント\CSVPlotter`）にフォルダごと置く
 3. `CSVPlotter\CSVPlotter.exe` をダブルクリック
 4. ファイル → CSVを開く → 右の「グラフ設定」で種類とオプションを選び「描画」
