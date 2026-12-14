@@ -67,7 +67,11 @@ class Palette(QTreeWidget):
                 parent.setExpanded(True)
             it = QTreeWidgetItem(parent, [cls.key])
             it.setData(0, Qt.UserRole, cls.key)
-            it.setToolTip(0, f"{cls.key}: {cls.summary}")
+            from csv_plotter.ops.examples import EXAMPLES
+            ex = EXAMPLES.get(cls.key)
+            it.setToolTip(0, f"{cls.key}: {cls.summary}" +
+                          (f"\nこんな時に: {ex.when}" if ex else "") +
+                          "\n（ノードを選んで「使用例」で変換前→変換後の例）")
 
     def filter(self, text: str) -> None:
         """名前か説明に text を含む操作だけ表示する。"""
@@ -151,6 +155,10 @@ class NodePage(QWidget):
         self.title = QLabel("ノードを選んでください")
         self.title.setStyleSheet("font-weight: bold; font-size: 14px;")
         head.addWidget(self.title, 1)
+        self.example_btn = QPushButton("使用例")
+        self.example_btn.setToolTip("どんな時に使うか・設定例・変換前→変換後の例を見る")
+        self.example_btn.clicked.connect(self.show_example)
+        head.addWidget(self.example_btn)
         self.help_btn = QPushButton("pandas ヘルプ")
         self.help_btn.clicked.connect(self._open_help)
         head.addWidget(self.help_btn)
@@ -456,7 +464,7 @@ class NodePage(QWidget):
 
     def _show_settings(self, nid, values: dict | None = None):
         has = nid is not None
-        for w in (self.help_btn, self.enabled, self.export_btn):
+        for w in (self.help_btn, self.example_btn, self.enabled, self.export_btn):
             w.setEnabled(has)
         if not has:
             self.title.setText("ノードを選んでください")
@@ -613,6 +621,30 @@ class NodePage(QWidget):
             self.scene.items_by_id[self.current].update()
             self.state.graph_changed.emit()
             self._show_result(self.current)
+
+    def show_example(self, key: str | None = None):
+        """使用例のウィンドウ（閉じなくても他の操作ができる）。"""
+        from PySide6.QtWidgets import QDialog, QTextBrowser
+        from csv_plotter.ops.examples import example_html
+        if not key:
+            if self.current is None:
+                return
+            n = self.state.graph.nodes[self.current]
+            if n.is_source:
+                return
+            key = n.key
+        dlg = getattr(self, "_example_dlg", None)
+        if dlg is None:
+            dlg = self._example_dlg = QDialog(self)
+            dlg.setWindowTitle("使用例")
+            dlg.resize(560, 640)
+            lay = QVBoxLayout(dlg)
+            dlg.browser = QTextBrowser()
+            lay.addWidget(dlg.browser)
+        dlg.browser.setHtml(example_html(key))
+        dlg.setWindowTitle(f"使用例 - {key}")
+        dlg.show()
+        dlg.raise_()
 
     def _open_help(self):
         if self.current is None:

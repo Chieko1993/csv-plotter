@@ -280,3 +280,13 @@ def test_merge_asof_time_tolerance_and_resample():
 def test_binary_position_mismatch_message():
     with pytest.raises(ValueError, match="行の数"):
         ops.get("add")().apply(DF, {}, DF.head(2))
+
+
+@pytest.mark.parametrize("cls", ops.all_operations(), ids=lambda c: c.key)
+def test_every_node_has_working_example(cls):
+    from csv_plotter.ops.examples import EXAMPLES, example_html, run
+    assert cls.key in EXAMPLES, f"{cls.key} に使用例がありません"
+    ex, out = run(cls.key)
+    assert isinstance(out, pd.DataFrame) and len(out.columns)
+    html = example_html(cls.key)
+    assert "変換後" in html and "実行できません" not in html

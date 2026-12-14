@@ -505,3 +505,13 @@ def test_options_tree_show_if(win):
     assert t.is_shown("repl") and not t.is_shown("width")
     t.build(ops.get("str").options, ["s"], [], {"method": _label("zfill")})
     assert t.is_shown("width") and not t.is_shown("repl")
+
+
+def test_example_window_opens(win):
+    from csv_plotter import ops
+    np_ = win.node_page
+    for cls in ops.all_operations():
+        np_.show_example(cls.key)
+        html = np_._example_dlg.browser.toPlainText()
+        assert "変換後" in html, cls.key
+    np_._example_dlg.close()
