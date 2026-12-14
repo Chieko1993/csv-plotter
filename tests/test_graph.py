@@ -194,3 +194,56 @@ def test_pivot_table_is_flat_for_plots():
     out = ops.get("pivot_table")().apply(
         df, {"index": "学年", "columns": "性別", "values": ["満足度"], "aggfunc": "mean"})
     assert list(out.columns) == ["学年", "満足度_1", "満足度_2"]
+
+
+# ---- テスト報告（ノード）の中優先度 ----
+def test_zenkaku_numbers_in_query():
+    import pandas as pd
+    from csv_plotter.dataops import Condition, apply_query, build_query
+    df = pd.DataFrame({"満足度": [1, 5, 4]})
+    assert len(apply_query(df, "`満足度` >= ４")) == 2
+    assert len(apply_query(df, build_query([Condition("満足度", "isin", "１、５")]))) == 2
+
+
+def test_filter_like_and_regex_together_is_an_error():
+    import pandas as pd
+    import pytest
+    from csv_plotter import ops
+    with pytest.raises(ValueError, match="どれか1つ"):
+        ops.get("filter")().apply(pd.DataFrame({"a": [1]}), {"like": "a", "regex": "b"})
+
+
+def test_rename_to_existing_name_is_an_error():
+    import pandas as pd
+    import pytest
+    from csv_plotter import ops
+    with pytest.raises(ValueError, match="もうあります"):
+        ops.get("rename")().apply(pd.DataFrame({"a": [1], "学年": [2]}),
+                                  {"column": "a", "new": "学年"})
+
+
+def test_loc_iloc_messages_are_japanese():
+    import pandas as pd
+    import pytest
+    from csv_plotter import ops
+    df = pd.DataFrame({"a": [1, 2]})
+    with pytest.raises(ValueError, match="番号ではありません"):
+        ops.get("iloc")().apply(df, {"row_start": "abc"})
+    with pytest.raises(ValueError, match="iloc を使って"):
+        ops.get("loc")().apply(df, {"row_start": "a"})
+
+
+def test_flow_json_finds_csv_after_moving_folder(tmp_path):
+    import shutil
+    import pandas as pd
+    from csv_plotter.graph.model import Graph
+    d1 = tmp_path / "a"
+    d1.mkdir()
+    pd.DataFrame({"x": [1]}).to_csv(d1 / "d.csv", index=False)
+    g = Graph()
+    g.add("read_csv", {"filepath_or_buffer": str(d1 / "d.csv")})
+    g.save(str(d1 / "flow.json"))
+    shutil.move(str(d1), str(tmp_path / "b"))
+    g2 = Graph.load(str(tmp_path / "b" / "flow.json"))
+    n = next(iter(g2.nodes.values()))
+    assert len(g2.evaluate(n.id)) == 1

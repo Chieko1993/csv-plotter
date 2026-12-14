@@ -60,13 +60,27 @@ class Group:
     combine: str = "and"
 
 
+_ZEN = str.maketrans("０１２３４５６７８９．，、－＋＜＞＝！　（）", "0123456789.,,-+<>=! ()")
+
+
+def zen2han(text: str) -> str:
+    """全角の数字・記号を半角に（日本語入力のまま打っても動くように）。"""
+    return str(text).translate(_ZEN)
+
+
+def zen2han_expr(expr: str) -> str:
+    """query 式の全角数字・記号を半角に。`列名` の中はそのまま。"""
+    parts = str(expr).split("`")
+    return "`".join(p if i % 2 else zen2han(p) for i, p in enumerate(parts))
+
+
 def quote_column(name: str) -> str:
     return "`" + str(name).replace("`", "") + "`"
 
 
 def literal(text: str) -> str:
     """入力文字列を query 式のリテラルにする。数値に見えれば数値のまま。"""
-    t = str(text).strip()
+    t = zen2han(text).strip()
     try:
         float(t)
         return t
@@ -75,7 +89,7 @@ def literal(text: str) -> str:
 
 
 def _list_literal(text: str) -> list[str]:
-    return [literal(t) for t in str(text).split(",") if t.strip()]
+    return [literal(t) for t in zen2han(text).split(",") if t.strip()]
 
 
 def condition_expr(c: Condition) -> str:
@@ -138,7 +152,7 @@ def build_grouped_query(groups: Sequence[Group], combine: str = "and") -> str:
 
 
 def apply_query(df: pd.DataFrame, expr: str) -> pd.DataFrame:
-    expr = expr.strip()
+    expr = zen2han_expr(expr).strip()
     if not expr:
         return df
     return df.query(expr, engine="python")

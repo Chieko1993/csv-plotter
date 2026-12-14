@@ -54,7 +54,7 @@ class QueryBuilder(QWidget):
 
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["列 / グループ", "演算子", "値", "not"])
-        self.tree.setColumnWidth(0, 140)
+        self.tree.setColumnWidth(0, 190)
         self.tree.setColumnWidth(1, 150)
         self.tree.setColumnWidth(2, 110)
         self.tree.setColumnWidth(3, 36)
@@ -116,6 +116,11 @@ class QueryBuilder(QWidget):
         it.setData(0, KIND, "cond")
         col = QComboBox()
         col.addItems(self.columns)
+        # 長い列名（「フロート高さ_mm」など）が切れないように
+        col.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        col.setMinimumContentsLength(min(24, max([len(c) for c in self.columns] + [8])))
+        col.view().setMinimumWidth(col.minimumSizeHint().width())
+        col.currentTextChanged.connect(col.setToolTip)
         if column in self.columns:
             col.setCurrentText(column)
         opb = QComboBox()
