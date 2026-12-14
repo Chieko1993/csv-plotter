@@ -9,6 +9,17 @@ from csv_plotter.plots import register
 from csv_plotter.plots.base import PlotType
 
 
+AUTO_MAX_VARS = 6
+
+
+def pair_vars(df, opts) -> list[str]:
+    """使う列。未選択なら数値列の先頭から最大6列（多すぎるとマス数が爆発するため）。"""
+    if opts.get("vars"):
+        return list(opts["vars"])
+    hue = opts.get("hue")
+    return [c for c in df.select_dtypes("number").columns if c != hue][:AUTO_MAX_VARS]
+
+
 @register
 class PairPlot(PlotType):
     key = "pairplot"
@@ -18,8 +29,8 @@ class PairPlot(PlotType):
     order = 50
     figure_level = True
     options = (
-        Option("vars", "使う列", "columns", numeric_only=True,
-               help="何も選ばなければ数値列すべて"),
+        Option("vars", "使う列 (未選択=先頭6列)", "columns", numeric_only=True,
+               help="何も選ばなければ数値列の先頭から6列。列数の2乗のマスを描くので多いと重くなります"),
         Option("hue", "色で分ける列", "column", optional=True, group="重ね描き (条件)"),
         Option("kind", "非対角の種類", "choice", default="scatter",
                choices=["scatter", "kde", "hist", "reg"]),
@@ -33,8 +44,7 @@ class PairPlot(PlotType):
     def draw_figure(self, df, opts):
         hue = opts.get("hue")
         df = self.as_category(df, hue)
-        vars_ = opts.get("vars") or [c for c in df.select_dtypes("number").columns
-                                     if c != hue]
+        vars_ = pair_vars(df, opts)
         if not vars_:
             raise ValueError("数値の列がありません")
         g = sns.pairplot(
