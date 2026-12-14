@@ -7,14 +7,17 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolb
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QComboBox, QDockWidget, QFileDialog, QLabel,
-                               QMainWindow, QMessageBox, QPushButton,
-                               QTableView, QTabWidget, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDockWidget,
+                               QFileDialog, QLabel, QMainWindow, QMenu,
+                               QMessageBox, QPushButton, QSplitter, QTableView,
+                               QTabWidget, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from csv_plotter import __version__, plots
 from csv_plotter.data import load_csv, numeric_columns
+from csv_plotter.dataops import column_summary
 from csv_plotter.render import render, save_figure
+from csv_plotter.ui.data_panel import DataPanel
 from csv_plotter.ui.options_tree import OptionsTree
 from csv_plotter.ui.pandas_model import PandasModel
 
@@ -24,7 +27,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle(f"CSV Plotter {__version__}")
         self.resize(1280, 800)
-        self.df: pd.DataFrame | None = None
+        self.df: pd.DataFrame | None = None       # 読み込んだ元データ
+        self.view_df: pd.DataFrame | None = None  # 絞り込み後（グラフに使う）
         self.csv_path: Path | None = None
         self.figure: Figure = Figure(figsize=(7, 5))
 
@@ -52,7 +56,17 @@ class MainWindow(QMainWindow):
         self.table = QTableView()
         self.model = PandasModel()
         self.table.setModel(self.model)
-        self.tabs.addTab(self.table, "データ")
+        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.data_panel = DataPanel()
+        self.data_panel.filtered.connect(self._on_filtered)
+        self.data_panel.cell_selected.connect(self._select_cell)
+        split = QSplitter(Qt.Horizontal)
+        split.addWidget(self.table)
+        split.addWidget(self.data_panel)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        self.data_tab = split
+        self.tabs.addTab(split, "データ")
 
         self.plot_area = QWidget()
         self.plot_layout = QVBoxLayout(self.plot_area)
@@ -64,7 +78,11 @@ class MainWindow(QMainWindow):
 
     def _build_columns_dock(self):
         self.columns_tree = QTreeWidget()
-        self.columns_tree.setHeaderLabels(["列", "型"])
+        self.columns_tree.setHeaderLabels(["列", "情報"])
+        self.columns_tree.setToolTip("ダブルクリック: 表のその列へ移動 / 右クリック: メニュー")
+        self.columns_tree.itemDoubleClicked.connect(self._column_double_clicked)
+        self.columns_tree.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.columns_tree.customContextMenuRequested.connect(self._column_menu)
         dock = QDockWidget("データ構造", self)
         dock.setWidget(self.columns_tree)
         self.addDockWidget(Qt.LeftDockWidgetArea, dock)
@@ -104,8 +122,9 @@ class MainWindow(QMainWindow):
         return plots.get(self.plot_combo.currentData())
 
     def _rebuild_options(self):
-        cols = list(self.df.columns) if self.df is not None else []
-        nums = numeric_columns(self.df) if self.df is not None else []
+        df = self.view_df if self.view_df is not None else self.df
+        cols = list(df.columns) if df is not None else []
+        nums = numeric_columns(df) if df is not None else []
         self.options_tree.build(self.current_plot_type().all_options(), cols, nums)
 
     def open_csv(self):
@@ -120,15 +139,57 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "読み込みエラー", str(e))
             return
         self.df, self.csv_path = df, Path(path)
-        self.model.set_dataframe(df)
-        self.columns_tree.clear()
-        root = QTreeWidgetItem(self.columns_tree, [self.csv_path.name, f"{len(df)} 行"])
-        for c in df.columns:
-            QTreeWidgetItem(root, [str(c), str(df[c].dtype)])
-        root.setExpanded(True)
+        self.data_panel.set_dataframe(df)  # -> _on_filtered が呼ばれる
         self._rebuild_options()
         self.tabs.setCurrentIndex(0)
-        self.statusBar().showMessage(f"{self.csv_path.name}: {len(df)} 行 × {len(df.columns)} 列")
+
+    def _on_filtered(self, view: pd.DataFrame):
+        self.view_df = view
+        self.model.set_dataframe(view)
+        self._fill_columns_tree(view)
+        name = self.csv_path.name if self.csv_path else ""
+        extra = "" if view is self.df else f"（絞り込み中: 全 {len(self.df)} 行中）"
+        self.statusBar().showMessage(
+            f"{name}: {len(view)} 行 × {len(view.columns)} 列 {extra}")
+
+    def _fill_columns_tree(self, df: pd.DataFrame):
+        self.columns_tree.clear()
+        label = self.csv_path.name if self.csv_path else "データ"
+        root = QTreeWidgetItem(self.columns_tree, [label, f"{len(df)} 行 × {len(df.columns)} 列"])
+        for i, c in enumerate(df.columns):
+            info = column_summary(df, c)
+            it = QTreeWidgetItem(root, [str(c), f"{info['型']} / 列番号 {i}"])
+            it.setData(0, Qt.UserRole, i)
+            for k, v in info.items():
+                QTreeWidgetItem(it, [k, v])
+        root.setExpanded(True)
+
+    def _column_double_clicked(self, item: QTreeWidgetItem, _c: int):
+        pos = item.data(0, Qt.UserRole)
+        if pos is not None:
+            self.tabs.setCurrentWidget(self.data_tab)
+            self.table.selectColumn(pos)
+            self.table.scrollTo(self.model.index(0, pos))
+
+    def _column_menu(self, point):
+        item = self.columns_tree.itemAt(point)
+        if item is None or item.data(0, Qt.UserRole) is None:
+            return
+        col = item.text(0)
+        menu = QMenu(self)
+        menu.addAction("この列で絞り込み条件を追加",
+                       lambda: (self.tabs.setCurrentWidget(self.data_tab),
+                                self.data_panel.add_condition(col)))
+        menu.addAction("この列の中を検索",
+                       lambda: (self.tabs.setCurrentWidget(self.data_tab),
+                                self.data_panel.search_col.setCurrentText(col),
+                                self.data_panel.search_val.setFocus()))
+        menu.exec(self.columns_tree.viewport().mapToGlobal(point))
+
+    def _select_cell(self, row: int, col: int):
+        idx = self.model.index(row, col)
+        self.table.setCurrentIndex(idx)
+        self.table.scrollTo(idx, QAbstractItemView.PositionAtCenter)
 
     def draw_plot(self):
         if self.df is None:
@@ -136,7 +197,7 @@ class MainWindow(QMainWindow):
             return
         cls = self.current_plot_type()
         try:
-            fig = render(cls, self.df, self.options_tree.values(),
+            fig = render(cls, self.view_df, self.options_tree.values(),
                          None if cls.figure_level else self.figure)
         except Exception as e:  # noqa: BLE001
             QMessageBox.critical(self, "描画エラー", f"{type(e).__name__}: {e}")
