@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from csv_plotter import ops
-from csv_plotter.graph.model import READ_CSV
+from csv_plotter.graph.model import NOT_CONNECTED, READ_CSV
 from csv_plotter.ui.options_tree import OptionsTree
 from csv_plotter.ui.pandas_model import PandasModel
 from csv_plotter.ui.query_builder import QueryBuilder
@@ -21,6 +21,25 @@ from csv_plotter.ui.node_editor import NodeScene, NodeView
 from csv_plotter.data import datetime_columns, numeric_columns
 
 MIME = "application/x-csvplotter-node"
+
+
+
+def _same(a, b) -> bool:
+    if a == b:
+        return True
+    if isinstance(a, list) and b == "first":
+        return len(a) == 1 or not a
+    if isinstance(a, float) and isinstance(b, (int, float)):
+        return abs(a - b) < 1e-12
+    return str(a) == str(b) and not isinstance(a, (list, dict))
+
+
+def short_error(err: str, n: int = 24) -> str:
+    """箱に出す短いエラー: 「[concat] ValueError: 〇〇」→「〇〇」（長いときは途中まで）。"""
+    msg = err.split("] ", 1)[-1]
+    head, _, rest = msg.partition(": ")
+    msg = rest or head
+    return msg if len(msg) <= n else msg[: n - 1] + "…"
 
 
 class Palette(QTreeWidget):
@@ -148,10 +167,15 @@ class NodePage(QWidget):
         g = self.state.graph
         for nid, item in self.scene.items_by_id.items():
             df, err = g.cached(nid), g.error(nid)
-            if err:
-                item.set_status("⚠ " + err.split(":")[0][:30], True)
+            if err == NOT_CONNECTED:
+                item.set_status("未接続（入力 ● に線をつなぐ）")
+                item.setToolTip("")
+            elif err:
+                item.set_status("⚠ " + short_error(err), True)
+                item.setToolTip(err)
             elif df is not None:
                 item.set_status(f"{len(df):,} 行 × {len(df.columns)} 列")
+                item.setToolTip("")
             else:
                 item.set_status("")
 
@@ -192,7 +216,44 @@ class NodePage(QWidget):
         self._show_settings(nid, shown)
 
     # ---------- 選択中のノード ----------
+    def pending_opts(self) -> dict | None:
+        """設定欄で変えたけれど、まだ「適用して計算」していない値（なければ None）。"""
+        nid = self.current
+        if nid is None or nid not in self.state.graph.nodes:
+            return None
+        n = self.state.graph.nodes[nid]
+        if n.key == "query":
+            if self.query.validate():
+                return None
+            new = self.query.to_opts()
+            same = (new.get("expr", "") == n.opts.get("expr", "")
+                    and new.get("builder") == n.opts.get("builder"))
+            if not n.opts.get("builder") and not new.get("expr"):
+                same = True
+        else:
+            new = self.options.values()
+            same = all(_same(v, n.opts.get(k)) for k, v in new.items())
+        return None if same else new
+
+    def commit_pending(self) -> bool:
+        """未適用の変更があれば適用する（別のノードを選んだときやページを移るとき）。"""
+        nid = self.current
+        new = self.pending_opts()
+        if new is None:
+            return False
+        n = self.state.graph.nodes[nid]
+        self.state.graph.set_opts(nid, {**n.opts, **new} if n.key == "query" else new)
+        self.scene.items_by_id[nid].update()
+        self.state.graph_changed.emit()
+        self.refresh_status()
+        w = self.window()
+        if hasattr(w, "statusBar"):
+            w.statusBar().showMessage(f"{n.key} #{nid} の変更を自動で適用しました", 5000)
+        return True
+
     def _node_selected(self, nid):
+        if nid != self.current:
+            self.commit_pending()
         self.current = nid
         self._show_settings(nid)
         self._show_result(nid)
@@ -247,6 +308,12 @@ class NodePage(QWidget):
             return
         df, err = self.state.evaluate(nid)
         self.refresh_status()
+        if err == NOT_CONNECTED:
+            self.result.setText("入力がまだつながっていません。左のノードの出力 ● から、"
+                                "このノードの入力 ● へドラッグしてつないでください")
+            self.result.setStyleSheet("color: #666;")
+            self.preview_model.set_dataframe(pd.DataFrame())
+            return
         if err:
             self.result.setText(f"⚠ エラー: {err}")
             self.result.setStyleSheet("color: #b00;")

@@ -39,6 +39,9 @@ def node_color(key: str) -> QColor:
     return QColor(CAT_COLORS.get(ops.get(key).category, "#8c8c8c"))
 
 
+MIN_FIT_SCALE = 0.6  # 「全体を表示」でもこれより小さくしない
+
+
 class PortItem(QGraphicsItem):
     def __init__(self, node: "NodeItem", is_output: bool, index: int, label: str = ""):
         super().__init__(node)
@@ -252,8 +255,12 @@ class NodeScene(QGraphicsScene):
                 while any(abs(i.pos().x() - pos.x()) < 20 and abs(i.pos().y() - pos.y()) < 20
                           for i in self.items_by_id.values()):
                     pos += QPointF(0, H + 30)
+            elif self.items_by_id:
+                # 何も選んでいないときは、今あるノードの下の空いている所に置く（重ならないように）
+                bottom = max(i.pos().y() for i in self.items_by_id.values())
+                pos = QPointF(40, bottom + H + 40)
             else:
-                pos = QPointF(40 + 30 * (len(self.graph.nodes) % 10), 40 + 80 * (len(self.graph.nodes) // 10))
+                pos = QPointF(40, 40)
         n = self.graph.add(key, opts, (pos.x(), pos.y()))
         item = NodeItem(self, n.id)
         self.addItem(item)
@@ -417,3 +424,15 @@ class NodeView(QGraphicsView):
             if self.transform().m11() > 1.2:
                 self.resetTransform()
                 self.centerOn(r.center())
+            elif self.transform().m11() < MIN_FIT_SCALE:
+                # 小さくしすぎると文字が読めないので、読める大きさで止めて
+                # 選んでいるノード（なければ左上）を表示する
+                self.resetTransform()
+                self.scale(MIN_FIT_SCALE, MIN_FIT_SCALE)
+                sel = [i for i in self.scene().selectedItems() if isinstance(i, NodeItem)]
+                if sel:
+                    self.centerOn(sel[0])
+                else:
+                    vw = self.viewport().width() / MIN_FIT_SCALE / 2
+                    vh = self.viewport().height() / MIN_FIT_SCALE / 2
+                    self.centerOn(r.left() + vw - 40, r.top() + vh - 40)

@@ -20,6 +20,7 @@ from csv_plotter.data import load_csv
 from csv_plotter.options import Option, resolve
 
 READ_CSV = "read_csv"
+NOT_CONNECTED = "入力がつながっていません"
 READ_CSV_OPTIONS = (Option("filepath_or_buffer", "filepath_or_buffer (CSV ファイル)",
                            "file", default=""),)
 
@@ -185,7 +186,7 @@ class Graph:
                 for i, s in enumerate(n.inputs):
                     if s is None or s not in self.nodes:
                         if i == 0:
-                            raise GraphError("入力がつながっていません")
+                            raise GraphError(NOT_CONNECTED)
                         inputs.append(None)
                     else:
                         inputs.append(self.evaluate(s))

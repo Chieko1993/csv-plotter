@@ -23,6 +23,10 @@ class Filter(Operation):
     )
 
     def kwargs(self, df, opts):
+        given = [k for k in ("items", "like", "regex") if opts.get(k)]
+        if len(given) > 1:
+            raise ValueError(f"{' と '.join(given)} が両方入っています。filter はどれか1つだけ使えます"
+                             "（2段階にしたいときは filter ノードを2つつないでください）")
         if opts.get("items"):
             return {"items": list(opts["items"])}
         if opts.get("like"):
@@ -61,7 +65,10 @@ class Rename(Operation):
 
     def kwargs(self, df, opts):
         self.require(opts, "column", "new")
-        return {"columns": {opts["column"]: opts["new"]}}
+        new = str(opts["new"]).strip()
+        if new != opts["column"] and new in [str(c) for c in df.columns]:
+            raise ValueError(f"「{new}」という列はもうあります。同じ名前の列が2つになるので、別の名前にしてください")
+        return {"columns": {opts["column"]: new}}
 
 
 @register

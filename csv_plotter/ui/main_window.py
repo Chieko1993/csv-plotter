@@ -34,6 +34,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.graph_page, "3  グラフ")
         self.tabs.addTab(self.settings_page, "4  設定")
         self.setCentralWidget(self.tabs)
+        # ノードページで設定を変えたまま別のページへ移ったら、自動で適用する
+        self.tabs.currentChanged.connect(lambda _i: self.node_page.commit_pending())
         self._build_menu()
         self.statusBar().showMessage("ファイル → CSV を開く から始めてください")
 

@@ -166,3 +166,40 @@ def test_column_nodes_start_without_error(win, csv):
     n = np_.add_node("sort_values")
     df, err = win.state.evaluate(n)
     assert err is None and df["x"].tolist() == [1, 2, 3, 4]
+
+
+def test_second_csv_does_not_overlap(win, csv):
+    a = win.load(csv)
+    b = win.load(csv)
+    items = win.node_page.scene.items_by_id
+    assert abs(items[a].pos().y() - items[b].pos().y()) > 60
+
+
+def test_unapplied_changes_are_applied_on_switch(win, csv):
+    src = win.load(csv)
+    np_ = win.node_page
+    np_.scene.select(src)
+    h = np_.add_node("head")
+    np_.apply()
+    tree = np_.options
+    spin = [tree.itemWidget(it, 1) for it in _items(tree) if it.text(0).startswith("n")][0]
+    spin.setValue(2)
+    np_.scene.select(src)                  # 適用せずに別のノードへ
+    assert win.state.graph.nodes[h].opts["n"] == 2
+    assert len(win.state.evaluate(h)[0]) == 2
+
+
+def test_not_connected_message_is_gentle(win):
+    np_ = win.node_page
+    n = np_.add_node("head")
+    np_._show_result(n)
+    assert "ドラッグしてつない" in np_.result.text()
+    assert "エラー" not in np_.result.text()
+
+
+def _items(tree):
+    from PySide6.QtWidgets import QTreeWidgetItemIterator
+    it = QTreeWidgetItemIterator(tree)
+    while it.value():
+        yield it.value()
+        it += 1

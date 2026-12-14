@@ -194,3 +194,40 @@ def test_pivot_table_is_flat_for_plots():
     out = ops.get("pivot_table")().apply(
         df, {"index": "学年", "columns": "性別", "values": ["満足度"], "aggfunc": "mean"})
     assert list(out.columns) == ["学年", "満足度_1", "満足度_2"]
+
+
+# ---- テスト報告（ノード）の中優先度 ----
+def test_zenkaku_numbers_in_query():
+    import pandas as pd
+    from csv_plotter.dataops import Condition, apply_query, build_query
+    df = pd.DataFrame({"満足度": [1, 5, 4]})
+    assert len(apply_query(df, "`満足度` >= ４")) == 2
+    assert len(apply_query(df, build_query([Condition("満足度", "isin", "１、５")]))) == 2
+
+
+def test_filter_like_and_regex_together_is_an_error():
+    import pandas as pd
+    import pytest
+    from csv_plotter import ops
+    with pytest.raises(ValueError, match="どれか1つ"):
+        ops.get("filter")().apply(pd.DataFrame({"a": [1]}), {"like": "a", "regex": "b"})
+
+
+def test_rename_to_existing_name_is_an_error():
+    import pandas as pd
+    import pytest
+    from csv_plotter import ops
+    with pytest.raises(ValueError, match="もうあります"):
+        ops.get("rename")().apply(pd.DataFrame({"a": [1], "学年": [2]}),
+                                  {"column": "a", "new": "学年"})
+
+
+def test_loc_iloc_messages_are_japanese():
+    import pandas as pd
+    import pytest
+    from csv_plotter import ops
+    df = pd.DataFrame({"a": [1, 2]})
+    with pytest.raises(ValueError, match="番号ではありません"):
+        ops.get("iloc")().apply(df, {"row_start": "abc"})
+    with pytest.raises(ValueError, match="iloc を使って"):
+        ops.get("loc")().apply(df, {"row_start": "a"})

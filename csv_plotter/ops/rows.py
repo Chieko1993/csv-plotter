@@ -1,6 +1,9 @@
 """行の抽出・並べ替え: query, loc, iloc, head, tail, sample, sort_values, ..."""
 from __future__ import annotations
 
+import pandas as pd
+
+from csv_plotter.dataops import zen2han, zen2han_expr
 from csv_plotter.ops import register
 from csv_plotter.ops.base import Operation, py, split_list
 from csv_plotter.options import Option
@@ -9,13 +12,18 @@ CAT = "行の抽出・並べ替え"
 
 
 def _opt_int(text):
-    t = str(text).strip()
-    return None if t == "" else int(float(t))
+    t = zen2han(str(text)).strip()
+    if t == "":
+        return None
+    try:
+        return int(float(t))
+    except ValueError:
+        raise ValueError(f"「{t}」は番号ではありません。iloc には 0 から始まる行番号・列番号を入れてください") from None
 
 
 def _label(text):
     """loc 用のインデックスラベル。数値に見えれば数値。"""
-    t = str(text).strip()
+    t = zen2han(str(text)).strip()
     if t == "":
         return None
     v = split_list(t)
@@ -33,7 +41,7 @@ class Query(Operation):
 
     def kwargs(self, df, opts):
         self.require(opts, "expr")
-        return {"expr": opts["expr"]}
+        return {"expr": zen2han_expr(opts["expr"])}
 
     # 条件が未入力のときはエラーにせず、すべての行をそのまま通す
     def apply(self, df, opts, *others):
@@ -71,6 +79,11 @@ class Loc(Operation):
 
     def apply(self, df, opts, *others):
         a, b, c, d = self._parts(opts)
+        numeric_index = pd.api.types.is_numeric_dtype(df.index)
+        for v in (a, b):
+            if v is not None and numeric_index and isinstance(v, str):
+                raise ValueError(f"行のラベルは数字です（「{v}」は見つかりません）。"
+                                 "番号で切り出すなら iloc を使ってください")
         return df.loc[a:b, c:d]
 
     def code(self, opts, df=None, others=()):
