@@ -152,3 +152,19 @@ def test_pairplot_point_size_and_label_font():
     o = {**defaults(sc.all_options()), "x": "a", "y": "b", "label_fontsize": 20.0}
     f2 = render(sc, df, o)
     assert f2.axes[0].xaxis.label.get_fontsize() == 20.0
+
+
+def test_label_and_tick_rotation():
+    import numpy as np
+    import pandas as pd
+    from csv_plotter import plots
+    from csv_plotter.options import defaults
+    from csv_plotter.render import render
+    df = pd.DataFrame(np.random.default_rng(0).normal(size=(30, 3)), columns=list("abc"))
+    cls = plots.get("pairplot")
+    o = {**defaults(cls.all_options()), "ylabel_rotation": 0.0, "xtick_rotation": 45.0}
+    fig = render(cls, df, o)
+    left = [a for a in fig.axes if a.get_ylabel()][0]
+    assert left.yaxis.label.get_rotation() == 0.0
+    bottom = [a for a in fig.axes if a.get_xlabel()][0]
+    assert bottom.xaxis.get_major_ticks()[0].label1.get_rotation() == 45.0

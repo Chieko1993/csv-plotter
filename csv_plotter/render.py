@@ -23,7 +23,7 @@ def render(plot_cls: type[PlotType], df: pd.DataFrame, opts: dict[str, Any],
     df = plot.thin(df, opts)
     if plot_cls.figure_level:
         fig = plot.draw_figure(df, opts)
-        apply_fonts(fig, opts)
+        apply_fonts(fig, opts)  # 余白の詰め直しは各グラフ側で（凡例の位置を知っているため）
         return fig
     fig = figure if figure is not None else Figure(figsize=(7, 5))
     fig.clear()

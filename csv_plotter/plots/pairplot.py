@@ -6,7 +6,7 @@ import seaborn as sns
 
 from csv_plotter.options import Option
 from csv_plotter.plots import register
-from csv_plotter.plots.base import PlotType
+from csv_plotter.plots.base import PlotType, apply_fonts
 
 
 AUTO_MAX_VARS = 6
@@ -64,6 +64,8 @@ class PairPlot(PlotType):
             palette=self.hue_palette(opts, hue),
             plot_kws=plot_kws,
         )
+        if apply_fonts(g.figure, opts):
+            g.tight_layout()  # 角度や文字サイズを変えたら余白を詰め直す（凡例は外に残す）
         if opts.get("title"):
             g.figure.suptitle(opts["title"], y=1.02)
         if g.legend is not None and not opts.get("legend", True):
