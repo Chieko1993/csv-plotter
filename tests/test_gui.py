@@ -494,3 +494,14 @@ def test_multi_graph_layers_from_different_nodes(win, csv, tmp_path):
     win.state.set_graph(g)
     assert [lay.node for lay in mp.layers] == [src, q] and mp.kind_key() == "box"
     assert mp.table.rowCount() == 2
+
+
+def test_options_tree_show_if(win):
+    from csv_plotter import ops
+    from csv_plotter.ops.strings import _label
+    from csv_plotter.ui.options_tree import OptionsTree
+    t = OptionsTree()
+    t.build(ops.get("str").options, ["s"], [], {"method": _label("replace")})
+    assert t.is_shown("repl") and not t.is_shown("width")
+    t.build(ops.get("str").options, ["s"], [], {"method": _label("zfill")})
+    assert t.is_shown("width") and not t.is_shown("repl")

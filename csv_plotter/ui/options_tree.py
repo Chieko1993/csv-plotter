@@ -21,6 +21,7 @@ class OptionsTree(QTreeWidget):
         self.setHeaderLabels(["オプション", "値"])
         self.setColumnWidth(0, 230)
         self._getters: dict[str, Any] = {}
+        self._conds: list[tuple[QTreeWidgetItem, str, set]] = []
 
     def build(self, options: Sequence[Option], columns: Sequence[str],
               numeric_columns: Sequence[str], values: dict[str, Any] | None = None,
@@ -33,6 +34,7 @@ class OptionsTree(QTreeWidget):
                        for o in options]
         self.clear()
         self._getters.clear()
+        self._conds = []
         self._auto_col = 0
         self._preferred = [str(c) for c in preferred_columns]
         groups: dict[str, QTreeWidgetItem] = {}
@@ -57,11 +59,23 @@ class OptionsTree(QTreeWidget):
                                   checked=set(map(str, opt.default or [])))
             else:
                 item = QTreeWidgetItem(parent, [opt.label])
+                item.setData(0, Qt.UserRole, opt.key)
                 # 名前が長くて切れても、マウスを乗せれば全部読めるように
                 item.setToolTip(0, opt.label + (f"\n{opt.help}" if opt.help else ""))
                 widget, getter = self._make_editor(opt, cols)
                 self.setItemWidget(item, 1, widget)
                 self._getters[opt.key] = getter
+                if opt.show_if:
+                    self._conds.append((item, opt.show_if[0], set(map(str, opt.show_if[1]))))
+                if isinstance(widget, QComboBox) and opt.kind == CHOICE:
+                    widget.currentIndexChanged.connect(self._refresh_visible)
+        self._refresh_visible()
+
+    def _refresh_visible(self, *_):
+        """show_if の付いたオプションを、選んだ値に合わせて出したり隠したりする。"""
+        for item, key, allowed in self._conds:
+            g = self._getters.get(key)
+            item.setHidden(g is not None and str(g()) not in allowed)
 
     def _add_columns(self, parent, opt: Option, cols: list[str],
                      checked: set[str] | None = None) -> None:
@@ -152,3 +166,8 @@ class OptionsTree(QTreeWidget):
 
     def values(self) -> dict[str, Any]:
         return {k: g() for k, g in self._getters.items()}
+
+    def is_shown(self, key: str) -> bool:
+        """テスト用: そのオプションが今ツリーに見えているか。"""
+        return not any(item.isHidden() for item, *_ in self._conds
+                       if item.data(0, Qt.UserRole) == key)

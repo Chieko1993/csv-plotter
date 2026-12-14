@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from csv_plotter import ops
+from csv_plotter.ops.strings import METHODS as STR_METHODS
 from csv_plotter.options import autofill
 
 DF = pd.DataFrame({"a": [1.0, 2, np.nan, 4, 4], "b": [5, 6, 7, 8, 8],
@@ -17,13 +18,14 @@ SPECIAL = {
     "merge": {"on": "g", "_others": [DF.groupby("g", as_index=False)["b"].sum()]},
     "concat": {"_others": [DF]},
     "assign": {"right": "b"},
+    "str": {"column": "g", "pat": "x", "repl": "X"},
 }
 
 
 def test_operation_names_are_pandas_names():
     for cls in ops.all_operations():
-        if cls.key == "str.cat":
-            assert hasattr(pd.Series.str, "cat")
+        if cls.key in ("str.cat", "str"):
+            assert hasattr(pd.Series, "str")
             continue
         if cls.key in ("expression", "to_numeric", "to_datetime", "concat"):
             assert cls.key == "expression" or hasattr(pd, cls.key), cls.key
@@ -181,3 +183,47 @@ def test_expression_can_use_str_and_other_builtins():
         E.apply(df, {"expr": "open('x.txt')"})
     with pytest.raises(NameError):
         E.apply(df, {"expr": "__import__('os')"})
+
+
+S = pd.DataFrame({"s": ["Ａ1-b_2", " ab ", None, "x-y-z"], "v": [1.5, 2.0, 3.0, 4.0]})
+STR_CASES = {
+    "replace": {"pat": "-", "repl": "+"}, "contains": {"pat": "b"},
+    "startswith": {"pat": "x"}, "endswith": {"pat": "z"}, "match": {"pat": "x"},
+    "fullmatch": {"pat": "x.*"}, "extract": {"pat": r"(\w)-(\w)"},
+    "split": {"pat": "-"}, "rsplit": {"pat": "-", "n": 1}, "partition": {"sep": "-"},
+    "rpartition": {"sep": "-"}, "get_dummies": {"sep": "-"},
+    "slice": {"start": "1", "stop": "3"}, "slice_replace": {"start": "0", "stop": "1", "repl": "#"},
+    "get": {"i": 0}, "removeprefix": {"prefix": "x"}, "removesuffix": {"suffix": "z"},
+    "count": {"pat": "-"}, "find": {"sub": "-"}, "rfind": {"sub": "-", "start": "1"},
+    "pad": {"width": 8, "fillchar": "*"}, "center": {"width": 8, "fillchar": "*"},
+}
+
+
+@pytest.mark.parametrize("method", list(STR_METHODS))
+def test_str_every_method(method):
+    from csv_plotter.ops.strings import METHODS, _label
+    from csv_plotter.options import defaults
+    cls = ops.get("str")
+    o = defaults(cls.options) | {"column": "s", "method": _label(method)}
+    o.update(STR_CASES.get(method, {}))
+    out = cls().apply(S.copy(), o)
+    assert len(out.columns) > len(S.columns)
+    ns = {"df": S.copy(), "pd": pd, "np": np}
+    exec(cls().code(o, S), ns)
+    pd.testing.assert_frame_equal(ns["df"], out, check_dtype=False)
+    if METHODS[method][2]:
+        assert any(c.startswith(f"s_{method}_") for c in out.columns)
+
+
+def test_str_examples():
+    from csv_plotter.ops.strings import _label
+    cls = ops.get("str")
+    o = {"column": "s", "method": _label("normalize"), "form": "NFKC", "name": "s"}
+    assert cls().apply(S, o)["s"][0] == "A1-b_2"
+    o = {"column": "s", "method": _label("split"), "pat": "-", "name": "p"}
+    out = cls().apply(S, o)
+    assert list(out.loc[3, ["p_0", "p_1", "p_2"]]) == ["x", "y", "z"]
+    o = {"column": "v", "method": _label("replace"), "pat": ".", "repl": ",", "regex": False}
+    assert cls().apply(S, o)["v_replace"][0] == "1,5"
+    with pytest.raises(ValueError, match="pat"):
+        cls().apply(S, {"column": "s", "method": _label("contains"), "pat": ""})
