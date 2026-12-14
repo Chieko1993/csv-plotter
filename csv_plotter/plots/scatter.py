@@ -76,7 +76,7 @@ class ScatterPlot(PlotType):
                     self.notes.append("色分けの列が連続値なので、回帰直線は全体で1本にしました")
                 sns.regplot(data=df, x=x, y=y, scatter=False, ci=None, ax=ax,
                             color="0.2", line_kws={"lw": 1.5})
-        self.date_axis(ax, df, x, y)
+        self.date_axis(ax, df, x, y, opts=opts)
         self.finish_axes(ax, opts)
 
     def _draw_colormap(self, df, opts, ax, x, y, c):
@@ -96,7 +96,7 @@ class ScatterPlot(PlotType):
                         line_kws={"lw": 1.5})
         ax.set_xlabel(x)
         ax.set_ylabel(y)
-        self.date_axis(ax, df, x, y)
+        self.date_axis(ax, df, x, y, opts=opts)
         o = dict(opts)
         if not opts.get("endpoints"):
             o["legend"] = False        # 色はカラーバーで分かるので凡例はなし
