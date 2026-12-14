@@ -52,3 +52,18 @@ class OptionValues:
 
 def defaults(options: Sequence[Option]) -> dict[str, Any]:
     return {o.key: o.default for o in options}
+
+
+def autofill(options: Sequence[Option], columns: Sequence[str],
+             numeric_columns: Sequence[str]) -> dict[str, Any]:
+    """既定値に、必須の列オプションを先頭の列から埋めたものを返す（動作確認用）。"""
+    vals = defaults(options)
+    used = 0
+    for o in options:
+        cols = list(numeric_columns if o.numeric_only else columns)
+        if o.kind == COLUMN and not o.optional and cols:
+            vals[o.key] = cols[min(used, len(cols) - 1)]
+            used += 1
+        elif o.kind == COLUMNS:
+            vals[o.key] = cols[:2]
+    return vals

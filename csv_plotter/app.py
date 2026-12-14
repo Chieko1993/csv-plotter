@@ -45,15 +45,13 @@ def smoke_test(win) -> int:
     import pandas as pd
 
     from csv_plotter import plots
-    from csv_plotter.options import defaults
+    from csv_plotter.options import autofill
     from csv_plotter.render import render
 
     rng = np.random.default_rng(0)
     df = pd.DataFrame({"a": rng.normal(size=50), "b": rng.normal(size=50),
                        "g": rng.integers(0, 3, size=50)})
     for cls in plots.all_plot_types():
-        opts = defaults(cls.all_options())
-        opts.update({"x": "a", "y": "b"})
-        render(cls, df, opts)
+        render(cls, df, autofill(cls.all_options(), list(df.columns), list(df.columns)))
     win.close()
     return 0
