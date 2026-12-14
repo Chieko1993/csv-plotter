@@ -181,6 +181,16 @@ class PlotType:
 
     # 共通の後処理
     @staticmethod
+    def date_axis(ax: Axes, df: pd.DataFrame, x: str | None, y: str | None = None) -> None:
+        """日時の軸は「12-01 09:00」のような読みやすい目盛りにする。"""
+        import matplotlib.dates as mdates
+        for col, axis in ((x, ax.xaxis), (y, ax.yaxis)):
+            if col and col in df.columns and pd.api.types.is_datetime64_any_dtype(df[col]):
+                loc = mdates.AutoDateLocator()
+                axis.set_major_locator(loc)
+                axis.set_major_formatter(mdates.ConciseDateFormatter(loc))
+
+    @staticmethod
     def finish_axes(ax: Axes, opts: dict[str, Any]) -> None:
         if opts.get("title"):
             ax.set_title(opts["title"])

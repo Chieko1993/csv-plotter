@@ -23,7 +23,8 @@ class OptionsTree(QTreeWidget):
         self._getters: dict[str, Any] = {}
 
     def build(self, options: Sequence[Option], columns: Sequence[str],
-              numeric_columns: Sequence[str], values: dict[str, Any] | None = None) -> None:
+              numeric_columns: Sequence[str], values: dict[str, Any] | None = None,
+              datetime_columns: Sequence[str] = ()) -> None:
         """values を渡すと、その値を初期状態にする（保存済みノードの設定など）。"""
         from dataclasses import replace
         if values:
@@ -41,6 +42,9 @@ class OptionsTree(QTreeWidget):
                 parent.setExpanded(True)
                 groups[opt.group] = parent
             cols = list(numeric_columns if opt.numeric_only else columns)
+            if opt.numeric_only and opt.datetime_ok and datetime_columns:
+                ok = set(numeric_columns) | set(datetime_columns)
+                cols = [c for c in columns if c in ok]
             if opt.kind == COLUMNS:
                 if isinstance(opt.default, (list, tuple)):
                     cols += [c for c in opt.default if c not in cols]

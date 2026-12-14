@@ -11,9 +11,9 @@
 ヘッダー付き CSV を読み込んで、pandas のデータ操作と seaborn のグラフ描画を
 **全部 GUI（ツリー操作）で** できる、Windows 向けの小さなツールです。
 
-- Python のインストール不要・管理者権限不要（フォルダを置いて exe を起動するだけ）
+- Python のインストール不要・管理者権限不要（フォルダを置いて CSVPlotter.bat を起動するだけ）
 - 自作の exe を使わず、**python.org 公式の署名付き「埋め込み版 Python」** にアプリを同梱して配布
-  （SmartScreen やウイルス対策に止められにくい）。PyInstaller の exe 版も予備で用意
+  （SmartScreen やウイルス対策に止められにくい）。PyInstaller の exe 版は CI での確認用で、配布はしていません
 - 出力は PNG / PDF
 
 ## 使い方（Windows）

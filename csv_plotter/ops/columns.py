@@ -94,12 +94,45 @@ class AsType(Operation):
         Option("columns", "変換する列", "columns", default="first"),
         Option("dtype", "dtype", "choice", default="float64",
                choices=["float64", "float32", "int64", "Int64", "string", "category",
-                        "bool"]),
+                        "bool", "datetime64[ns]"]),
     )
 
     def kwargs(self, df, opts):
         self.require(opts, "columns")
         return {"dtype": {c: opts.get("dtype", "float64") for c in opts["columns"]}}
+
+
+@register
+class ToDatetime(Operation):
+    key = "to_datetime"
+    category = CAT
+    order = 32
+    doc = "pandas.to_datetime"
+    summary = "文字の列を日時に（例: 2026/12/01 09:00:00。グラフのX軸に使えるようになる）"
+    options = (Option("columns", "変換する列", "columns", default="first"),
+               Option("format", "format (空=自動。例: %Y/%m/%d %H:%M:%S)", "text", default=""),
+               Option("errors", "errors", "choice", default="coerce",
+                      choices=["coerce", "raise"]))
+
+    def apply(self, df, opts, *others):
+        self.require(opts, "columns")
+        df = df.copy()
+        fmt = str(opts.get("format") or "").strip()
+        for c in opts["columns"]:
+            if fmt:
+                df[c] = pd.to_datetime(df[c], format=fmt, errors=opts.get("errors", "coerce"))
+            elif opts.get("errors", "coerce") == "coerce":
+                from csv_plotter.data import to_datetime
+                df[c] = to_datetime(df[c])
+            else:
+                df[c] = pd.to_datetime(df[c], format="mixed", errors="raise")
+        return df
+
+    def code(self, opts, df=None, others=()):
+        fmt = str(opts.get("format") or "").strip() or "mixed"
+        return "\n".join(
+            f"df[{py(c)}] = pd.to_datetime(df[{py(c)}], format={py(fmt)}, "
+            f"errors={py(opts.get('errors', 'coerce'))})" for c in opts.get("columns") or [])
 
 
 @register
@@ -132,11 +165,27 @@ class Round(Operation):
     category = CAT
     order = 40
     summary = "小数点以下を丸める"
-    options = (Option("decimals", "decimals (桁数)", "int", default=2, minimum=-10,
+    options = (Option("columns", "対象の列 (未選択=数値の列すべて)", "columns", numeric_only=True),
+               Option("decimals", "decimals (桁数)", "int", default=2, minimum=-10,
                       maximum=15),)
 
     def kwargs(self, df, opts):
         return {"decimals": int(opts.get("decimals", 2))}
+
+    def apply(self, df, opts, *others):
+        cols = list(opts.get("columns") or [])
+        if not cols:
+            return df.round(**self.kwargs(df, opts))
+        df = df.copy()
+        df[cols] = df[cols].round(**self.kwargs(df, opts))
+        return df
+
+    def code(self, opts, df=None, others=()):
+        cols = list(opts.get("columns") or [])
+        d = int(opts.get("decimals", 2))
+        if not cols:
+            return f"df = df.round(decimals={d})"
+        return f"df[{py(cols)}] = df[{py(cols)}].round(decimals={d})"
 
 
 @register
@@ -145,14 +194,18 @@ class Abs(Operation):
     category = CAT
     order = 41
     summary = "絶対値（数値の列だけ）"
+    options = (Option("columns", "対象の列 (未選択=数値の列すべて)", "columns", numeric_only=True),)
 
     def apply(self, df, opts, *others):
         df = df.copy()
-        num = df.select_dtypes("number").columns
+        num = list(opts.get("columns") or df.select_dtypes("number").columns)
         df[num] = df[num].abs()
         return df
 
     def code(self, opts, df=None, others=()):
+        if opts.get("columns"):
+            c = py(list(opts["columns"]))
+            return f"df[{c}] = df[{c}].abs()"
         return "num = df.select_dtypes('number').columns\ndf[num] = df[num].abs()"
 
 
@@ -162,7 +215,8 @@ class Clip(Operation):
     category = CAT
     order = 42
     summary = "値を下限〜上限に収める"
-    options = (Option("lower", "lower (空=なし)", "text", default=""),
+    options = (Option("columns", "対象の列 (未選択=数値の列すべて)", "columns", numeric_only=True),
+               Option("lower", "lower (空=なし)", "text", default=""),
                Option("upper", "upper (空=なし)", "text", default=""))
 
     def kwargs(self, df, opts):
@@ -173,9 +227,16 @@ class Clip(Operation):
 
     def apply(self, df, opts, *others):
         df = df.copy()
-        num = df.select_dtypes("number").columns
+        num = list(opts.get("columns") or df.select_dtypes("number").columns)
         df[num] = df[num].clip(**self.kwargs(df, opts))
         return df
+
+    def code(self, opts, df=None, others=()):
+        kw = self.kwargs(df, opts)
+        args = ", ".join(f"{k}={py(v)}" for k, v in kw.items())
+        c = py(list(opts["columns"])) if opts.get("columns") else "num"
+        pre = "" if opts.get("columns") else "num = df.select_dtypes('number').columns\n"
+        return f"{pre}df[{c}] = df[{c}].clip({args})"
 
 
 @register

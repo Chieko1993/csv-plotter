@@ -17,7 +17,8 @@ class LinePlot(PlotType):
     downsample = "stride"
     order = 20
     options = (
-        Option("x", "X軸 (なし=行番号)", "column", optional=True, numeric_only=True),
+        Option("x", "X軸 (なし=行番号。日時の列も可)", "column", optional=True, numeric_only=True,
+               datetime_ok=True),
         Option("ys", "Y軸の列 (複数選ぶと重ねて表示)", "columns", default="first", numeric_only=True),
         Option("hue", "色で分ける列", "column", optional=True, group="重ね描き (条件)",
                help="Y を複数選んだ場合は線の形 (実線/破線) で分けます"),
@@ -59,4 +60,5 @@ class LinePlot(PlotType):
                              palette=opts.get("palette"), **kw)
         if x == INDEX:
             ax.set_xlabel("行番号")
+        self.date_axis(ax, df, x)
         self.finish_axes(ax, opts)

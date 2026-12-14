@@ -1,6 +1,7 @@
 """散布図。"""
 from __future__ import annotations
 
+import pandas as pd
 import seaborn as sns
 
 from csv_plotter.options import Option
@@ -15,8 +16,8 @@ class ScatterPlot(PlotType):
     downsample = "random"
     order = 10
     options = (
-        Option("x", "X軸", "column", numeric_only=True),
-        Option("y", "Y軸", "column", numeric_only=True),
+        Option("x", "X軸", "column", numeric_only=True, datetime_ok=True),
+        Option("y", "Y軸", "column", numeric_only=True, datetime_ok=True),
         Option("hue", "色で分ける列", "column", optional=True, group="重ね描き (条件)"),
         Option("style", "マーカー形で分ける列", "column", optional=True,
                group="重ね描き (条件)"),
@@ -36,6 +37,8 @@ class ScatterPlot(PlotType):
                         s=opts.get("size", 30), alpha=opts.get("alpha", 0.8),
                         palette=self.hue_palette(opts, hue), ax=ax,
                         rasterized=len(df) > 5000)  # PDF を軽くする
+        if opts.get("reg") and any(pd.api.types.is_datetime64_any_dtype(df[c]) for c in (x, y)):
+            raise ValueError("回帰直線は日時の軸では引けません（回帰直線のチェックを外してください）")
         if opts.get("reg"):
             if hue:
                 colors = sns.color_palette(opts.get("palette"), df[hue].nunique())
@@ -45,4 +48,5 @@ class ScatterPlot(PlotType):
             else:
                 sns.regplot(data=df, x=x, y=y, scatter=False, ci=None, ax=ax,
                             color="0.2", line_kws={"lw": 1.5})
+        self.date_axis(ax, df, x, y)
         self.finish_axes(ax, opts)

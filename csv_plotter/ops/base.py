@@ -15,6 +15,24 @@ from csv_plotter.options import Option
 DOC_URL = "https://pandas.pydata.org/docs/reference/api/{}.html"
 
 
+def flat_table(df: pd.DataFrame) -> pd.DataFrame:
+    """集計表をグラフで使える形にする: 2段の列名は「値_列」に、行の見出しは普通の列に戻す。"""
+    out = df.copy()
+    if isinstance(out.columns, pd.MultiIndex):
+        out.columns = ["_".join(str(x) for x in t if str(x) != "") for t in out.columns]
+    else:
+        out.columns = [str(c) for c in out.columns]
+    out.columns.name = None
+    if set(out.index.names) & set(out.columns):  # 同じ名前の列があるときは見出しのまま
+        return out
+    return out.reset_index()
+
+
+FLAT_CODE = ("df.columns = ['_'.join(map(str, c)) if isinstance(c, tuple) else str(c) "
+             "for c in df.columns]\ndf.columns.name = None\n"
+             "if not set(df.index.names) & set(df.columns):\n    df = df.reset_index()")
+
+
 def py(v: Any) -> str:
     """値を pandas コードの表記にする。"""
     if isinstance(v, str):

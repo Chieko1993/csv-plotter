@@ -4,7 +4,7 @@ from __future__ import annotations
 import pandas as pd
 
 from csv_plotter.ops import register
-from csv_plotter.ops.base import Operation, py
+from csv_plotter.ops.base import FLAT_CODE, Operation, flat_table, py
 from csv_plotter.options import Option
 
 CAT = "集計"
@@ -169,3 +169,10 @@ class PivotTable(Operation):
         if opts.get("values"):
             kw["values"] = list(opts["values"])
         return kw
+
+    # 結果は「学年」などの見出しを普通の列に戻し、列名を1段にする（グラフで選べるように）
+    def apply(self, df, opts, *others):
+        return flat_table(super().apply(df, opts, *others))
+
+    def code(self, opts, df=None, others=()):
+        return super().code(opts, df, others) + "\n" + FLAT_CODE

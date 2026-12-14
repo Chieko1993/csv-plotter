@@ -60,6 +60,7 @@ jobs:
           $p = Start-Process -FilePath dist\CSVPlotter\CSVPlotter.exe -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "smoke test failed: $($p.ExitCode)" }
 
+      # exe 版は CI での動作確認だけ（会社 PC では SmartScreen に止められるので配布しない）
       - name: Zip exe
         run: |
           $v = (Select-String -Path csv_plotter\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
@@ -72,9 +73,7 @@ jobs:
         continue-on-error: true
         with:
           name: CSVPlotter-windows
-          path: |
-            ${{ env.ZIP }}
-            ${{ env.EXEZIP }}
+          path: ${{ env.ZIP }}
           retention-days: 3
 
       # main の最新ビルドは Releases の "latest-build" に常に置き直す
@@ -87,13 +86,13 @@ jobs:
           $notes = @"
           main ブランチの最新コミット $env:GITHUB_SHA から自動ビルドしたものです。
 
-          - **$env:ZIP**（おすすめ）: 署名済みの公式 Python を同梱。展開して CSVPlotter.bat をダブルクリック
-          - **$env:EXEZIP**: PyInstaller の exe 版。会社の PC では SmartScreen にブロックされることがあります
+          - **$env:ZIP**: 署名済みの公式 Python を同梱。展開して CSVPlotter.bat をダブルクリック
+            （自作の exe は入っていません。exe 版は SmartScreen に止められるため配布をやめました）
           "@
-          gh release create latest-build $env:ZIP $env:EXEZIP --prerelease --target $env:GITHUB_SHA --title "最新ビルド (main)" --notes $notes
+          gh release create latest-build $env:ZIP --prerelease --target $env:GITHUB_SHA --title "最新ビルド (main)" --notes $notes
 
       - name: Release (tag only)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create ${{ github.ref_name }} $env:ZIP $env:EXEZIP --generate-notes
+        run: gh release create ${{ github.ref_name }} $env:ZIP --generate-notes

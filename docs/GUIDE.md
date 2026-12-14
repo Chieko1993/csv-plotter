@@ -33,7 +33,8 @@ CSVPlotter\
   `.\python\pythonw.exe -m csv_plotter`
 - 会社の規定で実行できない場合は、情報システム部門に許可を頼んでください
   （「python.org の公式 Python と、GitHub で公開しているソースの社内ツール」と伝えると早いです）
-- 予備として、PyInstaller で作った exe 版（`...-win64-exe.zip`）も Releases に置いています
+- `CSVPlotter.exe` という名前のファイルは、昔の exe 版（v0.2.0 まで / `...-win64-exe.zip`）です。
+  会社の PC では止められるので使わず、削除して大丈夫です。今の zip には入っていません
 
 ## 2. 画面
 
@@ -82,7 +83,7 @@ CSVPlotter\
 その PC の速さに合わせて自動で補正されます（設定ページに補正値が出ます）。
 
 ## 4. 動作確認チェックリスト
-- [ ] exe が起動する（SmartScreen が出たら「詳細情報」→「実行」）
+- [ ] `CSVPlotter.bat` をダブルクリックして起動する
 - [ ] ファイル → CSV を開く で、手元の CSV（ヘッダー1行 + カンマ区切り）が読める。Shift_JIS も可
 - [ ] データページに表・概要・統計値が出る。値の検索で行インデックスが取れる
 - [ ] ノードページで query（AND/OR）→ groupby などをつないで結果が出る

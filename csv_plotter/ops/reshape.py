@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from csv_plotter.ops import register
-from csv_plotter.ops.base import Operation
+from csv_plotter.ops.base import FLAT_CODE, Operation, flat_table
 from csv_plotter.options import Option
 
 CAT = "変形"
@@ -49,3 +49,9 @@ class Pivot(Operation):
         if opts.get("values"):
             kw["values"] = opts["values"]
         return kw
+
+    def apply(self, df, opts, *others):
+        return flat_table(super().apply(df, opts, *others))
+
+    def code(self, opts, df=None, others=()):
+        return super().code(opts, df, others) + "\n" + FLAT_CODE
