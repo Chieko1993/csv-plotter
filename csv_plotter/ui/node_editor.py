@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import (QBrush, QColor, QFont, QPainter, QPainterPath,
+from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetrics, QPainter, QPainterPath,
                            QPainterPathStroker, QPen)
 from PySide6.QtWidgets import (QGraphicsItem, QGraphicsObject, QGraphicsPathItem,
                                QGraphicsScene, QGraphicsView)
@@ -17,7 +17,8 @@ from PySide6.QtWidgets import (QGraphicsItem, QGraphicsObject, QGraphicsPathItem
 from csv_plotter import ops
 from csv_plotter.graph.model import READ_CSV, Graph, GraphError
 
-W, H = 190, 64
+W, H = 210, 64
+LABEL_W = 96   # 入力が2つあるノードの「left / right」などの名前の幅の目安
 HEAD = 26
 PORT_R = 7
 CAT_COLORS = {
@@ -118,14 +119,17 @@ class NodeItem(QGraphicsObject):
         self.status = ""
         self.error = False
         names = (ops.get(n.key).input_names if n.n_inputs else ())
+        # 入力が2つ以上のノードは、入力の丸が離れるよう縦に長くする
+        self.h = H if n.n_inputs <= 1 else HEAD + 24 * n.n_inputs + 10
         self.in_ports = []
         for i in range(n.n_inputs):
-            y = H * (i + 1) / (n.n_inputs + 1)
+            # 入力が複数のときは見出しの下に並べる（見出しの文字と重ならないように）
+            y = self.h / 2 if n.n_inputs == 1 else HEAD + 14 + 24 * i
             port = PortItem(self, False, i, names[i] if i < len(names) else "")
             port.setPos(0, y)
             self.in_ports.append(port)
         self.out_port = PortItem(self, True, 0)
-        self.out_port.setPos(W, H / 2)
+        self.out_port.setPos(W, self.h / 2)
         self.setToolTip(self._tooltip())
 
     def _tooltip(self) -> str:
@@ -136,13 +140,28 @@ class NodeItem(QGraphicsObject):
         return f"{cls.key}: {cls.summary}\nヘルプ: {cls.doc_url()}"
 
     def boundingRect(self):
-        return QRectF(-2, -2, W + 4, H + 4)
+        return QRectF(-2, -2, W + 4, self.h + 4)
+
+    @staticmethod
+    def title_text(n) -> str:
+        return f"{n.key}  #{n.id}" + ("" if n.enabled else "  (無効)")
+
+    @staticmethod
+    def fonts() -> tuple[QFont, QFont, QFont]:
+        title = QFont()
+        title.setPixelSize(13)
+        title.setBold(True)
+        body = QFont()
+        body.setPixelSize(12)
+        small = QFont()
+        small.setPixelSize(11)
+        return title, body, small
 
     def paint(self, p: QPainter, *_):
         n = self._scene.graph.nodes.get(self.nid)
         if n is None:
             return
-        rect = QRectF(0, 0, W, H)
+        rect = QRectF(0, 0, W, self.h)
         border = QColor("#e53935") if self.error else (
             QColor("#1e88e5") if self.isSelected() else QColor("#444"))
         p.setPen(QPen(border, 2.5 if (self.isSelected() or self.error) else 1.2))
@@ -156,23 +175,33 @@ class NodeItem(QGraphicsObject):
         p.setBrush(c)
         p.drawRoundedRect(head, 6, 6)
         p.drawRect(QRectF(0, HEAD - 8, W, 8))   # 下側の角は四角に
+        tf, bf, sf = self.fonts()
+        # 文字は枠に収まらなければ「…」で切る（全文はツールチップ）
         p.setPen(QColor("white"))
-        f = QFont()
-        f.setPixelSize(13)
-        f.setBold(True)
-        p.setFont(f)
-        p.drawText(head.adjusted(10, 0, -6, 0), Qt.AlignVCenter | Qt.AlignLeft,
-                   f"{n.key}  #{n.id}" + ("" if n.enabled else "  (無効)"))
+        p.setFont(tf)
+        head_r = head.adjusted(10, 0, -8, 0)
+        p.drawText(head_r, Qt.AlignVCenter | Qt.AlignLeft,
+                   QFontMetrics(tf).elidedText(self.title_text(n), Qt.ElideRight,
+                                               int(head_r.width())))
         p.setPen(QColor("#b00") if self.error else QColor("#333"))
-        f.setBold(False)
-        f.setPixelSize(12)
-        p.setFont(f)
-        p.drawText(QRectF(10, HEAD + 2, W - 16, H - HEAD - 4), Qt.AlignVCenter | Qt.AlignLeft,
-                   self.status or self._summary(n))
-        for port in self.in_ports:
-            if port.label and len(self.in_ports) > 1:
-                p.setPen(QColor("#666"))
-                p.drawText(QRectF(10, port.y() - 8, 60, 16), Qt.AlignVCenter, port.label)
+        p.setFont(bf)
+        multi = len(self.in_ports) > 1
+        # 入力が複数のときは、左側に入力名（left / right など）、その右に状態を書く
+        body_r = QRectF(12 + (LABEL_W * 0.6 + 6 if multi else 0), HEAD + 2,
+                        W - 20 - (LABEL_W * 0.6 + 6 if multi else 0), self.h - HEAD - 4)
+        p.drawText(body_r, Qt.AlignVCenter | Qt.AlignLeft,
+                   QFontMetrics(bf).elidedText(self.status or self._summary(n), Qt.ElideRight,
+                                               int(body_r.width())))
+        if multi:
+            p.setFont(sf)
+            p.setPen(QColor("#666"))
+            fm = QFontMetrics(sf)
+            lw = int(LABEL_W * 0.6)
+            for port in self.in_ports:
+                if port.label:
+                    r = QRectF(PORT_R + 4, port.y() - 8, lw, 16)
+                    p.drawText(r, Qt.AlignVCenter | Qt.AlignLeft,
+                               fm.elidedText(port.label, Qt.ElideRight, lw))
 
     @staticmethod
     def _summary(n) -> str:
@@ -180,7 +209,7 @@ class NodeItem(QGraphicsObject):
             import os
             return os.path.basename(n.opts.get("filepath_or_buffer") or "") or "(ファイル未選択)"
         if n.key == "query":
-            return (n.opts.get("expr") or "(条件なし)")[:40]
+            return n.opts.get("expr") or "(条件なし)"
         return ""
 
     def set_status(self, text: str, error: bool = False):
