@@ -532,6 +532,8 @@ class NodePage(QWidget):
             self.result.setStyleSheet("color: #b00;")
             return
         opts = self.query.to_opts() if n.key == "query" else self.options.values()
+        from csv_plotter import crash
+        crash.breadcrumb(f"適用: {n.key} #{nid}（ノード {len(self.state.graph.nodes)} 個）")
         self.state.graph.set_opts(nid, opts)
         self.scene.items_by_id[nid].update()
         self.state.graph_changed.emit()

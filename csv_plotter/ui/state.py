@@ -46,8 +46,16 @@ class AppState(QObject):
             return None, None
         try:
             if self.graph.cached(nid) is None:
+                import time
+
+                from csv_plotter import crash
+                t0 = time.perf_counter()
                 with busy():
                     df = self.graph.evaluate(nid)
+                dt = time.perf_counter() - t0
+                if dt > 0.5:   # 時間がかかった計算だけ覚えておく
+                    crash.breadcrumb(f"計算: {self.graph.nodes[nid].key} #{nid} "
+                                     f"{len(df):,} 行, {dt:.1f} 秒")
             else:
                 df = self.graph.evaluate(nid)
             return df, None

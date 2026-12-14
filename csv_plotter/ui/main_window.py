@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import QFileDialog, QMainWindow, QMessageBox, QTabWidget
 
 from csv_plotter import __version__
@@ -66,6 +67,56 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         act("終了", self.close, QKeySequence.Quit)
 
+        m = self.menuBar().addMenu("ヘルプ(&H)")
+        act("エラーレポートを作成...", self.make_report)
+        act("エラーレポートのフォルダを開く", self.open_report_dir)
+
+    # ---------- エラーレポート ----------
+    def _state_summary(self) -> str:
+        """レポートに入れる今の状態（パス・列名・値は入れない）。"""
+        g = self.state.graph
+        from collections import Counter
+        kinds = Counter(n.key for n in g.nodes.values())
+        lines = [f"ノード数: {len(g.nodes)}  内訳: " +
+                 ", ".join(f"{k}×{v}" for k, v in kinds.most_common())]
+        for nid in list(g.nodes)[:200]:
+            df = g.cached(nid)
+            if df is not None:
+                lines.append(f"  #{nid} {g.nodes[nid].key}: {len(df):,} 行 × {len(df.columns)} 列")
+        lines.append(f"表示中のページ: {self.tabs.tabText(self.tabs.currentIndex())}")
+        gp = self.graph_page
+        try:
+            lines.append(f"グラフの種類: {gp.plot_type().key}")
+            if gp.df is not None:
+                opts = gp.options.values()
+                for k in ("x", "y", "hue"):
+                    c = opts.get(k)
+                    if c and c in gp.df.columns:
+                        s = gp.df[c]
+                        lines.append(f"  {k}: 型 {s.dtype}, 種類 {s.nunique():,}")
+        except Exception:  # noqa: BLE001
+            pass
+        return "\n".join(lines)
+
+    def make_report(self):
+        from csv_plotter import crash
+        try:
+            path = crash.make_report(self._state_summary())
+        except OSError as e:
+            QMessageBox.critical(self, "エラーレポート", f"作成できませんでした: {e}")
+            return
+        QMessageBox.information(
+            self, "エラーレポート",
+            f"作成しました:\n{path}\n\nこのファイルを送ってください（CSV の中身・パス・列名は入っていません）。"
+            "\nフォルダを開きます。")
+        self.open_report_dir()
+
+    def open_report_dir(self):
+        from csv_plotter import crash
+        d = crash.report_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(d)))
+
     # ---------- CSV ----------
     def open_csv(self):
         path, _ = QFileDialog.getOpenFileName(self, "CSV を開く", "",
@@ -78,6 +129,9 @@ class MainWindow(QMainWindow):
         self.node_page.scene.clearSelection()
         nid = self.node_page.add_node(READ_CSV, {"filepath_or_buffer": str(path)})
         df, err = self.state.evaluate(nid)
+        from csv_plotter import crash
+        crash.breadcrumb(f"CSV 読み込み: " + (f"{len(df):,} 行 × {len(df.columns)} 列"
+                                            if df is not None else "失敗"))
         if err:
             QMessageBox.critical(self, "読み込みエラー", err)
         self.node_page.refresh_status()

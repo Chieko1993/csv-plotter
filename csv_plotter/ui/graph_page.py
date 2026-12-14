@@ -214,6 +214,11 @@ class GraphPage(QWidget):
         cls = self.plot_type()
         opts = self.options.values()
         est = estimate(cls, self.df, opts, 1.0)
+        from csv_plotter import crash
+        kinds = ", ".join(f"{k}={self.df[c].dtype}" for k in ("x", "y", "hue")
+                          if (c := opts.get(k)) and c in self.df.columns)
+        crash.breadcrumb(f"グラフ描画 開始: {cls.key}, {len(self.df):,} 行, 見積もり "
+                         f"{est.seconds:.1f} 秒, {kinds}")
         t0 = time.perf_counter()
         try:
             with busy():
@@ -230,11 +235,16 @@ class GraphPage(QWidget):
                     pass
                 self.canvas.draw()
         except Exception as e:  # noqa: BLE001
+            crash.breadcrumb(f"グラフ描画 エラー: {type(e).__name__}")
+            if not isinstance(e, ValueError):
+                import sys
+                crash.log_exception(*sys.exc_info(), where="グラフ描画")
             msg = str(e) if isinstance(e, ValueError) else f"{type(e).__name__}: {e}"
             QMessageBox.critical(self, "描画エラー", msg)
             return
         notes = getattr(fig, "_notes", [])
         actual = time.perf_counter() - t0
+        crash.breadcrumb(f"グラフ描画 終了: {actual:.1f} 秒")
         settings["speed_factor"] = update_speed_factor(float(settings["speed_factor"]),
                                                        est.seconds, actual)
         settings.save()
