@@ -96,7 +96,10 @@ def date_format_for(values: pd.Series, opts: dict[str, Any] | None) -> str:
     choice = opts.get("date_format") or "自動"
     fmt = DATE_FORMATS.get(choice)
     v = pd.to_datetime(pd.Series(values).dropna())
-    has_sec = bool(len(v)) and bool(((v.dt.second != 0) | (v.dt.microsecond != 0)).any())
+    # 秒まで出すのは、秒の値があって、全体が2時間以内のとき（それより長いと目盛りは分や日の区切りになる）
+    span = (v.max() - v.min()) if len(v) else pd.Timedelta(0)
+    has_sec = (bool(len(v)) and span <= pd.Timedelta(hours=2)
+               and bool(((v.dt.second != 0) | (v.dt.microsecond != 0)).any()))
     if fmt is None:   # 自動
         midnight = bool(len(v)) and bool((v == v.dt.normalize()).all())
         if midnight:
@@ -153,7 +156,7 @@ AXIS_OPTIONS: tuple[Option, ...] = (
     Option("date_format", "日時の軸の表示", "choice", default="自動",
            choices=list(DATE_FORMATS), group="軸",
            help="X軸（またはY軸）が日時の列のときの目盛りの書き方。"
-                "自動 = 日付と時刻（時刻がすべて 0:00 なら日付だけ、秒があれば秒まで）"),
+                "自動 = 日付と時刻（時刻がすべて 0:00 なら日付だけ、2時間以内で秒があれば秒まで）"),
     Option("date_format_custom", "日時の書式を直接指定 (空=上の選択)", "text", default="",
            group="軸", help="例: %Y/%m/%d → 2026/12/01、%m/%d %H:%M → 12/01 09:30、"
                             "%H:%M:%S → 09:30:15"),
