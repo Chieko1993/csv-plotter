@@ -192,6 +192,16 @@ class MainWindow(QMainWindow):
         except Exception as e:  # noqa: BLE001
             QMessageBox.critical(self, "読み込みエラー", str(e))
             return
+        exprs = [n for n in g.nodes.values() if n.key == "expression"]
+        if exprs:
+            ans = QMessageBox.question(
+                self, "自由記述の式が入っています",
+                f"このファイルには自由記述 (expression) のノードが {len(exprs)} 個あります。\n"
+                "式はこのパソコン上で Python として動きます。\n"
+                "自分で作ったファイルか、信頼できる人から受け取ったファイルだけ開いてください。\n\n"
+                "開きますか？")
+            if ans != QMessageBox.Yes:
+                return
         self.flow_path = Path(path)
         self._loading = True
         try:

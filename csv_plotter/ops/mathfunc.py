@@ -82,7 +82,7 @@ class NumpyFunc(Operation):
             raise ValueError(f"数値ではない列があります: {', '.join(map(str, bad))}"
                              "（to_numeric で数値にしてください）")
         with np.errstate(all="ignore"):   # log(負の数) などは NaN になる
-            res = eval(self.expr(opts), {"np": np, "df": df})
+            res = eval(self.expr(opts), {"__builtins__": {}, "np": np, "df": df})  # noqa: S307
         out = df.copy()
         out[new] = res.to_numpy()
         return out
@@ -132,7 +132,7 @@ class Normalize(Operation):
     def apply(self, df, opts, *others):
         cols, new, e = self._expr(opts)
         out = df.copy()
-        out[new] = eval(e, {"df": df}).to_numpy()
+        out[new] = eval(e, {"__builtins__": {}, "df": df}).to_numpy()  # noqa: S307
         return out
 
     def code(self, opts, df=None, others=()):

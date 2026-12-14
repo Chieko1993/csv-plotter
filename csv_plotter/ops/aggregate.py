@@ -171,10 +171,18 @@ class Cov(Operation):
                       maximum=10))
 
     def kwargs(self, df, opts):
-        kw = {"ddof": int(opts.get("ddof", 1)), "numeric_only": True}
+        kw = {"ddof": int(opts.get("ddof", 1))}
         if int(opts.get("min_periods", 0) or 0):
             kw["min_periods"] = int(opts["min_periods"])
         return kw
+
+    # 日時の列があると numeric_only=True でも失敗するので、数値の列だけにしてから計算する
+    def apply(self, df, opts, *others):
+        return df.select_dtypes("number").cov(**self.kwargs(df, opts))
+
+    def code(self, opts, df=None, others=()):
+        args = ", ".join(f"{k}={py(v)}" for k, v in self.kwargs(df, opts).items())
+        return f"df = df.select_dtypes('number').cov({args})"
 
 
 @register
@@ -270,6 +278,8 @@ class Resample(Operation):
 
     def apply(self, df, opts, *others):
         rule, kw, f, num = self._parts(opts, df)
+        if df.empty:
+            raise ValueError("データが 0 行です")
         r = df.resample(rule, **kw)
         out = getattr(r, f)(numeric_only=True) if num else getattr(r, f)()
         if opts.get("dropna"):

@@ -23,6 +23,12 @@ class OptionsTree(QTreeWidget):
         self._getters: dict[str, Any] = {}
         self._conds: list[tuple[QTreeWidgetItem, str, set]] = []
 
+    def resizeEvent(self, e):
+        """狭いときは名前の列を縮めて、値（プルダウンなど）が切れないようにする。"""
+        super().resizeEvent(e)
+        w = self.viewport().width()
+        self.setColumnWidth(0, max(140, min(230, int(w * 0.5))))
+
     def build(self, options: Sequence[Option], columns: Sequence[str],
               numeric_columns: Sequence[str], values: dict[str, Any] | None = None,
               datetime_columns: Sequence[str] = (),
