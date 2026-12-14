@@ -4,11 +4,12 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit,
-                               QSpinBox, QTreeWidget, QTreeWidgetItem)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox,
+                               QFileDialog, QHBoxLayout, QLineEdit, QPushButton,
+                               QSpinBox, QTreeWidget, QTreeWidgetItem, QWidget)
 
-from csv_plotter.options import (BOOL, CHOICE, COLUMN, COLUMNS, FLOAT, INT,
-                                 TEXT, Option)
+from csv_plotter.options import (BOOL, CHOICE, COLUMN, COLUMNS, FILE, FLOAT,
+                                 INT, MULTICHOICE, TEXT, Option)
 
 NONE_LABEL = "(なし)"
 
@@ -36,6 +37,9 @@ class OptionsTree(QTreeWidget):
             cols = list(numeric_columns if opt.numeric_only else columns)
             if opt.kind == COLUMNS:
                 self._add_columns(parent, opt, cols)
+            elif opt.kind == MULTICHOICE:
+                self._add_columns(parent, opt, [str(c) for c in opt.choices],
+                                  checked=set(map(str, opt.default or [])))
             else:
                 item = QTreeWidgetItem(parent, [opt.label])
                 if opt.help:
@@ -44,7 +48,8 @@ class OptionsTree(QTreeWidget):
                 self.setItemWidget(item, 1, widget)
                 self._getters[opt.key] = getter
 
-    def _add_columns(self, parent, opt: Option, cols: list[str]) -> None:
+    def _add_columns(self, parent, opt: Option, cols: list[str],
+                     checked: set[str] | None = None) -> None:
         node = QTreeWidgetItem(parent, [opt.label])
         if opt.help:
             node.setToolTip(0, opt.help)
@@ -53,7 +58,7 @@ class OptionsTree(QTreeWidget):
         for i, c in enumerate(cols):
             ch = QTreeWidgetItem(node, [c])
             ch.setFlags(ch.flags() | Qt.ItemIsUserCheckable)
-            on = opt.default == "first" and i == 0
+            on = (opt.default == "first" and i == 0) or (checked is not None and c in checked)
             ch.setCheckState(0, Qt.Checked if on else Qt.Unchecked)
             children.append(ch)
         self._getters[opt.key] = lambda: [
@@ -94,6 +99,22 @@ class OptionsTree(QTreeWidget):
             w.setSingleStep(opt.step or 0.1)
             w.setValue(float(opt.default or 0.0))
             return w, w.value
+        if opt.kind == FILE:
+            w = QWidget()
+            h = QHBoxLayout(w)
+            h.setContentsMargins(0, 0, 0, 0)
+            edit = QLineEdit(str(opt.default or ""))
+            btn = QPushButton("参照...")
+
+            def browse():
+                path, _ = QFileDialog.getOpenFileName(self, opt.label, "",
+                                                      "CSV (*.csv);;すべて (*.*)")
+                if path:
+                    edit.setText(path)
+            btn.clicked.connect(browse)
+            h.addWidget(edit, 1)
+            h.addWidget(btn)
+            return w, edit.text
         if opt.kind == TEXT:
             w = QLineEdit(str(opt.default or ""))
             return w, w.text
