@@ -247,3 +247,89 @@ def test_flow_json_finds_csv_after_moving_folder(tmp_path):
     g2 = Graph.load(str(tmp_path / "b" / "flow.json"))
     n = next(iter(g2.nodes.values()))
     assert len(g2.evaluate(n.id)) == 1
+
+
+def _line_fig(df, **opts):
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    from csv_plotter import plots
+    from csv_plotter.options import defaults
+    from csv_plotter.render import render
+    cls = plots.get("line")
+    fig = render(cls, df, {**defaults(cls.all_options()), **opts})
+    FigureCanvasAgg(fig).draw()
+    return fig
+
+
+@pytest.mark.parametrize("fmt, expected", [
+    ("自動", "2026/12/01 10:00"),          # ただの数字（「02」「30」）にしない
+    ("日付と時刻", "2026/12/01 10:00"),
+    ("時刻のみ", "10:00"),
+])
+def test_trend_datetime_axis_format(fmt, expected):
+    t = pd.date_range("2026-12-01 09:00", periods=120, freq="7min")
+    df = pd.DataFrame({"t": t, "a": np.arange(120.0)})
+    labels = [x.get_text() for x in _line_fig(df, x="t", ys=["a"], date_format=fmt)
+              .axes[0].get_xticklabels()]
+    assert expected in labels
+
+
+def test_trend_datetime_axis_date_only_and_custom():
+    t = pd.date_range("2026-12-01", periods=72, freq="2h")
+    df = pd.DataFrame({"t": t, "a": np.arange(72.0)})
+    labels = [x.get_text() for x in _line_fig(df, x="t", ys=["a"], date_format="日付のみ")
+              .axes[0].get_xticklabels()]
+    assert "2026/12/02" in labels and len(set(labels)) == len(labels)   # 同じ日付が並ばない
+    one_day = df.iloc[:6]
+    labels = [x.get_text() for x in _line_fig(one_day, x="t", ys=["a"], date_format="日付のみ")
+              .axes[0].get_xticklabels()]
+    assert labels == ["2026/12/01"]
+    labels = [x.get_text() for x in _line_fig(df, x="t", ys=["a"], date_format_custom="%m/%d %H時")
+              .axes[0].get_xticklabels()]
+    assert "12/02 00時" in labels
+    with pytest.raises(ValueError, match="%"):
+        _line_fig(df, x="t", ys=["a"], date_format_custom="YYYY")
+
+
+def test_trend_seconds_shown_when_present():
+    t = pd.date_range("2026-12-01 09:00:00", periods=60, freq="5s")
+    df = pd.DataFrame({"t": t, "a": np.arange(60.0)})
+    labels = [x.get_text() for x in _line_fig(df, x="t", ys=["a"], date_format="時刻のみ")
+              .axes[0].get_xticklabels()]
+    assert any(lab.count(":") == 2 for lab in labels if lab)
+
+
+@pytest.mark.parametrize("style, line, marker", [
+    ("線でつなぐ", True, False), ("点だけ", False, True), ("線と点", True, True)])
+def test_trend_draw_style(style, line, marker):
+    df = pd.DataFrame({"x": range(10), "a": np.arange(10.0), "b": np.arange(10.0) * 2,
+                       "g": ["p", "q"] * 5})
+    for extra in ({"ys": ["a"]}, {"ys": ["a", "b"], "hue": "g"}, {"ys": ["a"], "ys2": ["b"]}):
+        ax = _line_fig(df, x="x", draw_style=style, **extra).axes[0]
+        data = [ln for a in ax.figure.axes for ln in a.get_lines() if len(ln.get_xdata()) > 1]
+        assert data
+        assert all((ln.get_linestyle() not in ("None", "none", "")) == line for ln in data)
+        assert all((ln.get_marker() not in (None, "None", "")) == marker for ln in data)
+
+
+def test_trend_old_markers_setting_still_draws_points():
+    df = pd.DataFrame({"x": range(5), "a": np.arange(5.0)})
+    ax = _line_fig(df, x="x", ys=["a"], markers=True).axes[0]
+    assert ax.get_lines()[0].get_marker() == "o"
+
+
+def test_multi_graph_datetime_format_and_points_only():
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    from csv_plotter import multi
+    from csv_plotter.options import defaults
+    t = pd.date_range("2026-12-01 09:00", periods=50, freq="10min")
+    df = pd.DataFrame({"t": t, "a": np.arange(50.0)})
+    lay = multi.Layer(node=1, x="t", y="a", marker="なし", linestyle="なし (点だけ)")
+    opts = {**defaults(multi.common_options("line")), "date_format": "時刻のみ"}
+    fig = multi.render_layers("line", [(lay, "A", df)], opts)
+    FigureCanvasAgg(fig).draw()
+    ax = fig.axes[0]
+    assert "10:00" in [x.get_text() for x in ax.get_xticklabels()]
+    ln = ax.get_lines()[0]
+    assert ln.get_linestyle() == "None" and ln.get_marker() == "o"
