@@ -4,6 +4,8 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("MPLBACKEND", "Agg")
+import tempfile  # noqa: E402
+os.environ["APPDATA"] = tempfile.mkdtemp()  # 本物の設定ファイルを読まない
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 

@@ -13,19 +13,37 @@ from typing import Any, Iterable, Sequence
 import numpy as np
 import pandas as pd
 
-# GUI に並べる演算子: 表示名 -> 内部キー
-OPERATORS: dict[str, str] = {
-    "= (等しい)": "==",
-    "≠ (等しくない)": "!=",
+# 抽出 (query) で使う演算子: 表示名 -> 内部キー（pandas の名前）
+QUERY_OPERATORS: dict[str, str] = {
+    "== (等しい)": "==",
+    "!= (等しくない)": "!=",
     "> (より大きい)": ">",
-    "≥ (以上)": ">=",
+    ">= (以上)": ">=",
     "< (より小さい)": "<",
-    "≤ (以下)": "<=",
-    "を含む (文字)": "contains",
-    "空欄": "isnull",
-    "空欄でない": "notnull",
+    "<= (以下)": "<=",
+    "between (範囲: 下限, 上限)": "between",
+    "isin (どれかに一致: a, b, c)": "isin",
+    "str.contains (文字を含む)": "str.contains",
+    "str.startswith (で始まる)": "str.startswith",
+    "str.endswith (で終わる)": "str.endswith",
+    "isna (空欄)": "isna",
+    "notna (空欄でない)": "notna",
 }
-NO_VALUE_OPS = {"isnull", "notnull"}
+NO_VALUE_OPS = {"isna", "notna", "isnull", "notnull"}
+
+# 値の検索で使う演算子
+SEARCH_OPERATORS: dict[str, str] = {
+    "== (等しい)": "==",
+    "!= (等しくない)": "!=",
+    "> (より大きい)": ">",
+    ">= (以上)": ">=",
+    "< (より小さい)": "<",
+    "<= (以下)": "<=",
+    "str.contains (文字を含む)": "contains",
+    "isna (空欄)": "isnull",
+    "notna (空欄でない)": "notnull",
+}
+OPERATORS = SEARCH_OPERATORS  # 互換用
 
 
 @dataclass(frozen=True)
@@ -33,15 +51,22 @@ class Condition:
     column: str
     op: str
     value: str = ""
+    negate: bool = False
+
+
+@dataclass
+class Group:
+    conditions: list[Condition]
+    combine: str = "and"
 
 
 def quote_column(name: str) -> str:
-    return "`" + name.replace("`", "") + "`"
+    return "`" + str(name).replace("`", "") + "`"
 
 
 def literal(text: str) -> str:
     """入力文字列を query 式のリテラルにする。数値に見えれば数値のまま。"""
-    t = text.strip()
+    t = str(text).strip()
     try:
         float(t)
         return t
@@ -49,23 +74,53 @@ def literal(text: str) -> str:
         return repr(t)
 
 
+def _list_literal(text: str) -> list[str]:
+    return [literal(t) for t in str(text).split(",") if t.strip()]
+
+
 def condition_expr(c: Condition) -> str:
     col = quote_column(c.column)
-    if c.op == "isnull":
-        return f"{col}.isnull()"
-    if c.op == "notnull":
-        return f"{col}.notnull()"
-    if c.op == "contains":
-        return f"{col}.astype('str').str.contains({c.value.strip()!r}, regex=False)"
-    if c.op not in {"==", "!=", ">", ">=", "<", "<="}:
-        raise ValueError(f"unknown operator: {c.op}")
-    return f"{col} {c.op} {literal(c.value)}"
+    op, v = c.op, str(c.value).strip()
+    if op in ("isna", "isnull"):
+        e = f"{col}.isna()"
+    elif op in ("notna", "notnull"):
+        e = f"{col}.notna()"
+    elif op in ("str.contains", "contains"):
+        e = f"{col}.astype('str').str.contains({v!r}, regex=False)"
+    elif op == "str.startswith":
+        e = f"{col}.astype('str').str.startswith({v!r})"
+    elif op == "str.endswith":
+        e = f"{col}.astype('str').str.endswith({v!r})"
+    elif op == "isin":
+        e = f"{col}.isin([{', '.join(_list_literal(v))}])"
+    elif op == "between":
+        parts = _list_literal(v)
+        if len(parts) != 2:
+            raise ValueError("between の値は「下限, 上限」と入力してください")
+        e = f"{col}.between({parts[0]}, {parts[1]})"
+    elif op in {"==", "!=", ">", ">=", "<", "<="}:
+        e = f"{col} {op} {literal(v)}"
+    else:
+        raise ValueError(f"unknown operator: {op}")
+    return f"~({e})" if c.negate else e
 
 
 def build_query(conditions: Sequence[Condition], combine: str = "and") -> str:
     if combine not in ("and", "or"):
         raise ValueError(combine)
     parts = [f"({condition_expr(c)})" for c in conditions]
+    return f" {combine} ".join(parts)
+
+
+def build_grouped_query(groups: Sequence[Group], combine: str = "and") -> str:
+    """(A and B) or (C and D) のような、グループ付きの式を作る。"""
+    if combine not in ("and", "or"):
+        raise ValueError(combine)
+    parts = []
+    for g in groups:
+        inner = build_query(g.conditions, g.combine)
+        if inner:
+            parts.append(inner if len(g.conditions) == 1 else f"({inner})")
     return f" {combine} ".join(parts)
 
 
