@@ -20,6 +20,7 @@ def render(plot_cls: type[PlotType], df: pd.DataFrame, opts: dict[str, Any],
     (pairplot 等) は seaborn が作った新しい Figure を返す。
     """
     plot = plot_cls()
+    df = plot.thin(df, opts)
     if plot_cls.figure_level:
         return plot.draw_figure(df, opts)
     fig = figure if figure is not None else Figure(figsize=(7, 5))
@@ -30,10 +31,20 @@ def render(plot_cls: type[PlotType], df: pd.DataFrame, opts: dict[str, Any],
     return fig
 
 
-def save_figure(fig: Figure, path: str | Path, dpi: int = 200) -> Path:
+def save_figure(fig: Figure, path: str | Path, dpi: int = 200,
+                size: tuple[float, float] | None = None) -> Path:
+    """PNG / PDF に保存する。size (inch) を指定するとその大きさで保存する。"""
     path = Path(path)
     fmt = SAVE_FORMATS.get(path.suffix.lower())
     if fmt is None:
         raise ValueError("保存できるのは .png と .pdf だけです")
-    fig.savefig(path, format=fmt, dpi=dpi, bbox_inches="tight")
+    old = tuple(fig.get_size_inches())
+    w, h = size or (0, 0)
+    if w or h:
+        fig.set_size_inches(w or old[0], h or old[1])
+    try:
+        fig.savefig(path, format=fmt, dpi=dpi, bbox_inches="tight")
+    finally:
+        if w or h:
+            fig.set_size_inches(*old)
     return path
