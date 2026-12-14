@@ -70,3 +70,19 @@ def test_grouped_query_and_new_operators(df):
     assert apply_query(df, neg).index.tolist() == [1, 3, 4]
     s = build_query([Condition("温度", "str.startswith", "20")])
     assert apply_query(df, s).index.tolist() == [1, 4]
+
+
+def test_incomplete_conditions_are_skipped():
+    from csv_plotter.dataops import Condition, Group, build_grouped_query
+    g = Group([Condition("a", "==", ""), Condition("", ">", "1"), Condition("b", "isna", "")])
+    assert build_grouped_query([g]) == "(`b`.isna())"
+    assert build_grouped_query([Group([Condition("a", "==", "")])]) == ""
+
+
+def test_empty_query_passes_through():
+    import pandas as pd
+    from csv_plotter import ops
+    df = pd.DataFrame({"a": [1, 2]})
+    q = ops.get("query")()
+    assert q.apply(df, {"expr": ""}) is df
+    assert q.code({"expr": ""}).startswith("df = df")

@@ -112,3 +112,32 @@ def test_delete_node_and_settings_page(win, csv):
     from csv_plotter.settings import settings
     assert settings["max_points"] == 5000
     sp.reset()
+
+
+def test_query_added_first_then_wired(win, csv):
+    """クエリを先に置いてから線をつないでも、列の候補が入り、空の条件はエラーにならない。"""
+    src = win.load(csv)
+    np_ = win.node_page
+    np_.scene.clearSelection()
+    q = np_.add_node("query")
+    assert win.state.graph.nodes[q].inputs == [None]
+    qb = np_.query
+    c = qb.tree.topLevelItem(0).child(0)
+    assert qb.tree.itemWidget(c, 0).count() == 0
+    # 後から線をつなぐ（出力 ● → 入力 ● のドラッグと同じ処理）
+    win.state.graph.connect(src, q, 0)
+    np_.scene._rebuild_edges()
+    np_.scene.graph_changed.emit()
+    c = qb.tree.topLevelItem(0).child(0)
+    combo = qb.tree.itemWidget(c, 0)
+    assert [combo.itemText(i) for i in range(combo.count())] == ["x", "y", "g"]
+    # 値が空のまま適用 → エラーにせず全行を通す
+    np_.apply()
+    df, err = win.state.evaluate(q)
+    assert err is None and len(df) == 4
+    assert "エラー" not in np_.result.text()
+    # 値を入れれば絞り込まれる
+    qb.tree.itemWidget(c, 0).setCurrentText("y")
+    qb.tree.itemWidget(c, 2).setText("20")
+    np_.apply()
+    assert win.state.graph.cached(q).index.tolist() == [1, 3]

@@ -172,7 +172,24 @@ class NodePage(QWidget):
         if self.current is not None and self.current not in self.state.graph.nodes:
             self._node_selected(None)
         elif self.current is not None:
+            self._refresh_settings_if_inputs_changed(self.current)
             self._show_result(self.current)
+
+    def _refresh_settings_if_inputs_changed(self, nid):
+        """線をつないだ/外した後、入力の列が変わっていれば設定欄を作り直す（入力中の値は残す）。"""
+        n = self.state.graph.nodes[nid]
+        if n.is_source:
+            return
+        src = self._input_df(nid)
+        cols = tuple(str(c) for c in src.columns) if src is not None else ()
+        if getattr(self, "_shown_cols", None) == (nid, cols):
+            return
+        if n.key == "query":
+            shown = {**n.opts, **self.query.to_opts()}
+        else:
+            vals = {k: v for k, v in self.options.values().items() if v not in (None, "", [])}
+            shown = {**n.opts, **vals}
+        self._show_settings(nid, shown)
 
     # ---------- 選択中のノード ----------
     def _node_selected(self, nid):
@@ -188,7 +205,7 @@ class NodePage(QWidget):
         df, _ = self.state.evaluate(n.inputs[0])
         return df
 
-    def _show_settings(self, nid):
+    def _show_settings(self, nid, values: dict | None = None):
         has = nid is not None
         for w in (self.help_btn, self.enabled):
             w.setEnabled(has)
@@ -209,15 +226,17 @@ class NodePage(QWidget):
         self.enabled.blockSignals(False)
         src = self._input_df(nid) if not n.is_source else None
         cols = [str(c) for c in src.columns] if src is not None else []
+        self._shown_cols = (nid, tuple(cols))
         nums = numeric_columns(src) if src is not None else []
         if n.key == "query":
             self.options.hide()
             self.query.show()
-            self.query.load(n.opts, cols, src)
+            self.query.load(values if values is not None else n.opts, cols, src)
         else:
             self.query.hide()
             self.options.show()
-            self.options.build(n.options(), cols, nums, values=n.opts)
+            self.options.build(n.options(), cols, nums,
+                               values=values if values is not None else n.opts)
 
     def _show_result(self, nid):
         if nid is None:

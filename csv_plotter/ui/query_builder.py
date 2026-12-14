@@ -184,7 +184,7 @@ class QueryBuilder(QWidget):
         try:
             expr = self.expression()
         except ValueError:
-            expr = self.expr.text()
+            expr = self.expr.text() if self.manual.isChecked() else ""
         return {"expr": expr, "builder": state}
 
     def load(self, opts: dict[str, Any], columns: list[str], input_df: pd.DataFrame | None):
@@ -217,6 +217,7 @@ class QueryBuilder(QWidget):
 
     def _changed(self, *_):
         if not self.manual.isChecked():
+            self.expr.setPlaceholderText("条件が未入力です（このままだと全行をそのまま通します）")
             try:
                 self.expr.setText(self.expression())
                 self.expr.setStyleSheet("")
