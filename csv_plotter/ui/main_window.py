@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pandas as pd
+
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import QFileDialog, QMainWindow, QMessageBox, QTabWidget
@@ -62,6 +64,7 @@ class MainWindow(QMainWindow):
         act("ノードの流れを保存", self.save_flow, QKeySequence.Save)
         act("ノードの流れを名前を付けて保存...", lambda: self.save_flow(ask=True))
         act("pandas コードとして書き出す (.py)...", self.export_script)
+        act("選んだノードの結果を CSV に書き出す...", lambda: self.export_csv())
         m.addSeparator()
         act("グラフを保存 (PNG/PDF)...", self.graph_page.save)
         m.addSeparator()
@@ -132,8 +135,6 @@ class MainWindow(QMainWindow):
         from csv_plotter import crash
         crash.breadcrumb(f"CSV 読み込み: " + (f"{len(df):,} 行 × {len(df.columns)} 列"
                                             if df is not None else "失敗"))
-        if err:
-            QMessageBox.critical(self, "読み込みエラー", err)
         self.node_page.refresh_status()
         self.state.graph_changed.emit()
         self.state.select(nid)
@@ -142,6 +143,13 @@ class MainWindow(QMainWindow):
         if df is not None:
             self.statusBar().showMessage(
                 f"{Path(path).name}: {len(df):,} 行 × {len(df.columns)} 列を読み込みました")
+        if err or (df is not None and len(df.columns) == 1):
+            # 読めない・1列にまとまってしまった → 読み取り形式のタブを開いて案内する
+            dp = self.data_page
+            dp.right.setCurrentIndex(dp.right.count() - 1)
+            self.statusBar().showMessage(
+                "うまく読めなかったようです。右の「読み取り形式」で区切り文字・文字コード・"
+                "列名の行などを変えて「この形式で読み直す」を押してください", 30000)
         return nid
 
     def _mark_dirty(self):
@@ -212,3 +220,42 @@ class MainWindow(QMainWindow):
         if p:
             Path(p).write_text(self.state.graph.script(), encoding="utf-8")
             self.statusBar().showMessage(f"書き出しました: {p}")
+
+    # ---------- CSV 書き出し (to_csv) ----------
+    def export_csv(self, nid: int | None = None, path: str | None = None,
+                   encoding: str = "utf-8-sig") -> str | None:
+        """ノードの結果を CSV に保存する。utf-8-sig は Excel でそのまま開ける文字コード。"""
+        if nid is None:
+            nid = self.node_page.current if self.node_page.current is not None \
+                else self.data_page.combo.current_id()
+        if nid is None or nid not in self.state.graph.nodes:
+            QMessageBox.information(self, "CSV に書き出す", "書き出すノードを選んでください")
+            return None
+        self.node_page.commit_pending()
+        df, err = self.state.evaluate(nid)
+        if df is None:
+            QMessageBox.critical(self, "CSV に書き出す", err or "結果がありません")
+            return None
+        if path is None:
+            n = self.state.graph.nodes[nid]
+            stem = (n.name or f"{n.key}_{nid}").replace("/", "_").replace("\\", "_")
+            path, _ = QFileDialog.getSaveFileName(self, "CSV に書き出す (to_csv)", f"{stem}.csv",
+                                                  "CSV (*.csv)")
+            if not path:
+                return None
+        if Path(path).suffix.lower() != ".csv":
+            path += ".csv"
+        # 行番号（インデックス）が 0,1,2… のときは書かない。集計結果など見出しがあるときは書く
+        idx = df.index
+        plain = isinstance(idx, pd.RangeIndex) and idx.start == 0 and idx.step == 1 \
+            and idx.name is None
+        try:
+            df.to_csv(path, index=not plain, encoding=encoding)
+        except OSError as e:
+            QMessageBox.critical(self, "CSV に書き出す", f"保存できませんでした: {e}\n"
+                                 "（Excel などで開いたままだと保存できません）")
+            return None
+        from csv_plotter import crash
+        crash.breadcrumb(f"CSV 書き出し: {len(df):,} 行 × {len(df.columns)} 列")
+        self.statusBar().showMessage(f"CSV に書き出しました: {path}（{len(df):,} 行）", 10000)
+        return path

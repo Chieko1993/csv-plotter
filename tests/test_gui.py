@@ -415,3 +415,41 @@ def test_node_name(win, csv, tmp_path):
     np_.undo()
     assert win.state.graph.nodes[q].name == "12月 だけ"
     assert np_.name_edit.text() == "12月 だけ"
+
+
+def test_export_csv_and_reread_with_format(win, tmp_path):
+    """ノードの結果を CSV に書き出せる。データページで読み取り形式を変えて読み直せる。"""
+    p = tmp_path / "semi.csv"
+    p.write_text("# メモ\nA;B\n1,5;2\n3,5;4\n", encoding="utf-8")
+    src = win.load(p)
+    dp = win.data_page
+    assert dp.source_id() == src
+    assert "A;B" in dp.raw.toPlainText()
+    # 区切り ; 小数点 , コメント # を設定して読み直す
+    tree = dp.read_opts
+
+    def set_text(prefix, value):
+        it = [it for it in _items(tree) if it.text(0).startswith(prefix)][0]
+        tree.itemWidget(it, 1).setText(value)
+    set_text("sep", ";")
+    set_text("decimal", ",")
+    set_text("comment", "#")
+    dp.reread()
+    df, err = win.state.evaluate(src)
+    assert err is None and list(df.columns) == ["A", "B"] and df["A"].tolist() == [1.5, 3.5]
+    # 後ろのノードからでも元の read_csv の形式を変えられる
+    np_ = win.node_page
+    q = np_.add_node("query")
+    win.state.graph.connect(src, q, 0)
+    dp.combo.set_id(q)
+    assert dp.source_id() == src
+    # CSV に書き出す（行番号は書かない、Excel で開ける utf-8-sig）
+    out = win.export_csv(src, str(tmp_path / "out"))
+    assert out.endswith(".csv")
+    back = pd.read_csv(out, encoding="utf-8-sig")
+    assert back.columns.tolist() == ["A", "B"] and back["A"].tolist() == [1.5, 3.5]
+    # 集計結果のように見出し（インデックス）がある表は、見出しも書く
+    gb = np_.add_node("describe")
+    win.state.graph.connect(src, gb, 0)
+    out = win.export_csv(gb, str(tmp_path / "desc.csv"))
+    assert pd.read_csv(out, encoding="utf-8-sig").iloc[:, 0].tolist()[:2] == ["count", "mean"]
