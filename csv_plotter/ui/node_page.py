@@ -27,7 +27,7 @@ MIME = "application/x-csvplotter-node"
 
 def _without_pos(snap: dict) -> list:
     """位置の移動だけの違いは「1手」に数えない。"""
-    return [{k: v for k, v in d.items() if k != "pos"} for d in snap.get("nodes", [])]
+    return [{k: v for k, v in d.items() if k != "pos"} for d in snap.get("nodes", [])]  # extra は見ない
 
 
 def _same(a, b) -> bool:
@@ -253,7 +253,9 @@ class NodePage(QWidget):
         self._restoring = True
         try:
             self.current = None
-            self.state.set_graph(Graph.from_dict(snap))
+            g = Graph.from_dict(snap)
+            g.extra = self.state.graph.extra      # 「複数グラフ」の設定は元に戻す対象にしない
+            self.state.set_graph(g)
             self.scene.set_graph(self.state.graph)
             self.refresh_status()
             if keep in self.state.graph.nodes:

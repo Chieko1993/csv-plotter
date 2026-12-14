@@ -13,6 +13,7 @@ from csv_plotter import __version__
 from csv_plotter.graph.model import READ_CSV, Graph
 from csv_plotter.ui.data_page import DataPage
 from csv_plotter.ui.graph_page import GraphPage
+from csv_plotter.ui.multi_page import MultiGraphPage
 from csv_plotter.ui.node_page import NodePage
 from csv_plotter.ui.settings_page import SettingsPage
 from csv_plotter.ui.state import AppState
@@ -32,13 +33,15 @@ class MainWindow(QMainWindow):
         self.data_page = DataPage(self.state)
         self.node_page = NodePage(self.state)
         self.graph_page = GraphPage(self.state)
+        self.multi_page = MultiGraphPage(self.state)
         from csv_plotter.app import setup_style
         self.settings_page = SettingsPage(setup_style)
         self.settings_page.saved.connect(lambda: self.graph_page.apply_settings())
         self.tabs.addTab(self.data_page, "1  データ")
         self.tabs.addTab(self.node_page, "2  ノード (データ処理)")
         self.tabs.addTab(self.graph_page, "3  グラフ")
-        self.tabs.addTab(self.settings_page, "4  設定")
+        self.tabs.addTab(self.multi_page, "4  複数グラフ")
+        self.tabs.addTab(self.settings_page, "5  設定")
         self.setCentralWidget(self.tabs)
         # ノードページで設定を変えたまま別のページへ移ったら、自動で適用する
         self.tabs.currentChanged.connect(lambda _i: self.node_page.commit_pending())
@@ -208,6 +211,7 @@ class MainWindow(QMainWindow):
                 return False
             path = Path(p)
         self.node_page.commit_pending()
+        self.multi_page.store()
         self.state.graph.save(str(path))
         self.flow_path = path
         self.dirty = False

@@ -116,6 +116,8 @@ class Graph:
         self._cache: dict[int, pd.DataFrame] = {}
         self._errors: dict[int, str] = {}
         self._file_stamp: dict[int, tuple] = {}
+        #: ノード以外に一緒に保存するもの（「複数グラフ」のレイヤーなど）
+        self.extra: dict[str, Any] = {}
 
     # ---------- 編集 ----------
     def add(self, key: str, opts: dict[str, Any] | None = None,
@@ -313,7 +315,8 @@ class Graph:
         return {"version": 1, "nodes": [
             {"id": n.id, "key": n.key, "opts": n.opts, "inputs": n.inputs,
              "pos": list(n.pos), "enabled": n.enabled, "name": n.name}
-            for n in self.nodes.values()]}
+            for n in self.nodes.values()],
+            "extra": json.loads(json.dumps(self.extra, default=str))}
 
     @classmethod
     def from_dict(cls, data: dict) -> "Graph":
@@ -324,6 +327,7 @@ class Graph:
             n.inputs += [None] * (n.n_inputs - len(n.inputs))
             n.enabled = d.get("enabled", True)
             n.name = str(d.get("name") or "")
+        g.extra = dict(data.get("extra") or {})
         return g
 
     def save(self, path: str) -> None:
