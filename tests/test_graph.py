@@ -231,3 +231,19 @@ def test_loc_iloc_messages_are_japanese():
         ops.get("iloc")().apply(df, {"row_start": "abc"})
     with pytest.raises(ValueError, match="iloc を使って"):
         ops.get("loc")().apply(df, {"row_start": "a"})
+
+
+def test_flow_json_finds_csv_after_moving_folder(tmp_path):
+    import shutil
+    import pandas as pd
+    from csv_plotter.graph.model import Graph
+    d1 = tmp_path / "a"
+    d1.mkdir()
+    pd.DataFrame({"x": [1]}).to_csv(d1 / "d.csv", index=False)
+    g = Graph()
+    g.add("read_csv", {"filepath_or_buffer": str(d1 / "d.csv")})
+    g.save(str(d1 / "flow.json"))
+    shutil.move(str(d1), str(tmp_path / "b"))
+    g2 = Graph.load(str(tmp_path / "b" / "flow.json"))
+    n = next(iter(g2.nodes.values()))
+    assert len(g2.evaluate(n.id)) == 1

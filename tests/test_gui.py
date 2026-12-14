@@ -12,6 +12,7 @@ def win(tmp_path):
 
     app = QApplication.instance() or QApplication([])
     w = MainWindow()
+    w.ask_before_close = False
     w.show()
     yield w
     w.close()
@@ -203,3 +204,40 @@ def _items(tree):
     while it.value():
         yield it.value()
         it += 1
+
+
+def test_palette_search(win):
+    pal = win.node_page.palette
+    win.node_page.search.setText("sort")
+    shown = [pal.topLevelItem(i).child(j).text(0) for i in range(pal.topLevelItemCount())
+             for j in range(pal.topLevelItem(i).childCount())
+             if not pal.topLevelItem(i).child(j).isHidden()]
+    assert "sort_values" in shown and "query" not in shown
+
+
+def test_undo_and_duplicate(win, csv):
+    src = win.load(csv)
+    np_ = win.node_page
+    np_.scene.select(src)
+    h = np_.add_node("head")
+    assert h in win.state.graph.nodes
+    np_.duplicate()
+    assert len(win.state.graph.nodes) == 3
+    dup = max(win.state.graph.nodes)
+    assert win.state.graph.nodes[dup].inputs == [src]
+    np_.undo()
+    assert len(win.state.graph.nodes) == 2
+    np_.undo()
+    assert len(win.state.graph.nodes) == 1
+
+
+def test_unsaved_flow_asks_before_close(win, csv, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    win.load(csv)
+    assert win.dirty
+    win.ask_before_close = True
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question",
+                        staticmethod(lambda *a, **k: asked.append(1) or QMessageBox.Cancel))
+    assert win.confirm_discard() is False and asked
+    win.ask_before_close = False

@@ -22,6 +22,8 @@ class MainWindow(QMainWindow):
         self.resize(1400, 860)
         self.state = AppState()
         self.flow_path: Path | None = None
+        self.dirty = False             # ノードの流れに保存していない変更があるか
+        self.ask_before_close = True   # 終了・別の流れを開く前に保存を確認する
 
         self.tabs = QTabWidget()
         self.data_page = DataPage(self.state)
@@ -37,6 +39,8 @@ class MainWindow(QMainWindow):
         # ノードページで設定を変えたまま別のページへ移ったら、自動で適用する
         self.tabs.currentChanged.connect(lambda _i: self.node_page.commit_pending())
         self._build_menu()
+        self.state.graph_changed.connect(self._mark_dirty)
+        self._loading = False
         self.statusBar().showMessage("ファイル → CSV を開く から始めてください")
 
     def _build_menu(self):
@@ -85,8 +89,34 @@ class MainWindow(QMainWindow):
                 f"{Path(path).name}: {len(df):,} 行 × {len(df.columns)} 列を読み込みました")
         return nid
 
+    def _mark_dirty(self):
+        if not self._loading and self.state.graph.nodes:
+            self.dirty = True
+
+    def confirm_discard(self) -> bool:
+        """未保存の変更があれば「保存する / 保存しない / キャンセル」を聞く。続けてよければ True。"""
+        if not (self.dirty and self.ask_before_close and self.state.graph.nodes):
+            return True
+        r = QMessageBox.question(
+            self, "保存していない変更", "ノードの流れに保存していない変更があります。保存しますか？",
+            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
+        if r == QMessageBox.Cancel:
+            return False
+        if r == QMessageBox.Save:
+            return self.save_flow()
+        return True
+
+    def closeEvent(self, e):
+        self.node_page.commit_pending()
+        if self.confirm_discard():
+            e.accept()
+        else:
+            e.ignore()
+
     # ---------- ノードの流れ ----------
     def open_flow(self):
+        if not self.confirm_discard():
+            return
         path, _ = QFileDialog.getOpenFileName(self, "ノードの流れを開く", "",
                                               "ノードの流れ (*.json)")
         if not path:
@@ -97,8 +127,13 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "読み込みエラー", str(e))
             return
         self.flow_path = Path(path)
-        self.state.set_graph(g)
-        self.node_page.reload_graph()
+        self._loading = True
+        try:
+            self.state.set_graph(g)
+            self.node_page.reload_graph()
+        finally:
+            self._loading = False
+        self.dirty = False
         self.tabs.setCurrentWidget(self.node_page)
 
     def save_flow(self, ask: bool = False):
@@ -107,11 +142,14 @@ class MainWindow(QMainWindow):
             p, _ = QFileDialog.getSaveFileName(self, "ノードの流れを保存", "flow.json",
                                                "ノードの流れ (*.json)")
             if not p:
-                return
+                return False
             path = Path(p)
+        self.node_page.commit_pending()
         self.state.graph.save(str(path))
         self.flow_path = path
+        self.dirty = False
         self.statusBar().showMessage(f"保存しました: {path}")
+        return True
 
     def export_script(self):
         p, _ = QFileDialog.getSaveFileName(self, "pandas コードとして書き出す", "flow.py",

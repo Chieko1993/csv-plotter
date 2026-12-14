@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import pandas as pd
 from PySide6.QtCore import QMimeData, Qt, QUrl
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel,
+from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QSplitter, QTableView, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -63,6 +63,21 @@ class Palette(QTreeWidget):
             it.setData(0, Qt.UserRole, cls.key)
             it.setToolTip(0, f"{cls.key}: {cls.summary}")
 
+    def filter(self, text: str) -> None:
+        """名前か説明に text を含む操作だけ表示する。"""
+        t = text.strip().lower()
+        for i in range(self.topLevelItemCount()):
+            cat = self.topLevelItem(i)
+            shown = 0
+            for j in range(cat.childCount()):
+                ch = cat.child(j)
+                ok = not t or t in ch.text(0).lower() or t in ch.toolTip(0).lower()
+                ch.setHidden(not ok)
+                shown += ok
+            cat.setHidden(shown == 0)
+            if t:
+                cat.setExpanded(True)
+
     def mimeData(self, items):
         md = QMimeData()
         key = items[0].data(0, Qt.UserRole) if items else None
@@ -83,15 +98,26 @@ class NodePage(QWidget):
         split = QSplitter(Qt.Horizontal)
         lay.addWidget(split)
 
+        left = QWidget()
+        lv = QVBoxLayout(left)
+        lv.setContentsMargins(0, 0, 0, 0)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("操作を検索（例: sort, 欠測, 平均）")
+        self.search.setClearButtonEnabled(True)
+        lv.addWidget(self.search)
         self.palette = Palette()
         self.palette.itemDoubleClicked.connect(self._palette_double)
-        split.addWidget(self.palette)
+        self.search.textChanged.connect(self.palette.filter)
+        lv.addWidget(self.palette, 1)
+        split.addWidget(left)
 
         center = QWidget()
         cv = QVBoxLayout(center)
         cv.setContentsMargins(0, 0, 0, 0)
         bar = QHBoxLayout()
         for text, slot in (("全体を表示", lambda: self.view.fit()),
+                           ("元に戻す (Ctrl+Z)", self.undo),
+                           ("複製 (Ctrl+D)", self.duplicate),
                            ("選択を削除 (Delete)", lambda: self.scene.delete_selected()),
                            ("pandas コードをコピー", self.copy_code)):
             b = QPushButton(text)
@@ -156,6 +182,64 @@ class NodePage(QWidget):
         split.addWidget(right)
         split.setSizes([190, 760, 520])
         self._show_settings(None)
+        # 元に戻す用の履歴（ノードの流れ全体のスナップショット）
+        self._undo: list[dict] = []
+        self._last = self.state.graph.to_dict()
+        self._restoring = False
+        self.state.graph_changed.connect(self._record)
+        for key, slot in ((QKeySequence.Undo, self.undo), ("Ctrl+D", self.duplicate)):
+            sc = QShortcut(QKeySequence(key), self)
+            sc.activated.connect(slot)
+
+    # ---------- 元に戻す / 複製 ----------
+    def _record(self):
+        if self._restoring:
+            return
+        snap = self.state.graph.to_dict()
+        if snap != self._last:
+            self._undo.append(self._last)
+            del self._undo[:-50]
+            self._last = snap
+
+    def undo(self):
+        if not self._undo:
+            self.msg.setText("これ以上は戻せません")
+            return
+        from csv_plotter.graph.model import Graph
+        snap = self._undo.pop()
+        self._restoring = True
+        try:
+            self.state.set_graph(Graph.from_dict(snap))
+            self.scene.set_graph(self.state.graph)
+            self.refresh_status()
+            self.current = None
+            self._show_settings(None)
+            self._show_result(None)
+        finally:
+            self._restoring = False
+        self._last = snap
+        self.msg.setText("1つ前の状態に戻しました")
+
+    def duplicate(self):
+        nid = self.scene.selected_node()
+        if nid is None:
+            return
+        self.commit_pending()
+        n = self.state.graph.nodes[nid]
+        if n.key == READ_CSV:
+            new = self.scene.add_node(READ_CSV, opts=dict(n.opts), auto_connect=False)
+        else:
+            import copy
+            sel_pos = self.scene.items_by_id[nid].pos()
+            from PySide6.QtCore import QPointF
+            new = self.scene.add_node(n.key, QPointF(sel_pos.x() + 30, sel_pos.y() + 90),
+                                      opts=copy.deepcopy(n.opts), auto_connect=False)
+            for port, s in enumerate(n.inputs):
+                if s is not None:
+                    self.state.graph.connect(s, new, port)
+            self.scene._rebuild_edges()
+            self.scene.graph_changed.emit()
+        self.scene.select(new)
 
     # ---------- グラフ全体 ----------
     def reload_graph(self):

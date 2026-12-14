@@ -263,10 +263,29 @@ class Graph:
         return g
 
     def save(self, path: str) -> None:
+        """保存する。CSV の場所は json からの相対パスも一緒に残す（フォルダごと移しても開ける）。"""
+        data = self.to_dict()
+        base = os.path.dirname(os.path.abspath(path))
+        for d in data["nodes"]:
+            src = (d["opts"] or {}).get("filepath_or_buffer")
+            if d["key"] == READ_CSV and src:
+                try:
+                    d["opts"]["relpath"] = os.path.relpath(os.path.abspath(src), base)
+                except ValueError:  # 別のドライブ
+                    d["opts"].pop("relpath", None)
         with open(path, "w", encoding="utf-8") as f:
-            json.dump(self.to_dict(), f, ensure_ascii=False, indent=1, default=str)
+            json.dump(data, f, ensure_ascii=False, indent=1, default=str)
 
     @classmethod
     def load(cls, path: str) -> "Graph":
         with open(path, encoding="utf-8") as f:
-            return cls.from_dict(json.load(f))
+            data = json.load(f)
+        base = os.path.dirname(os.path.abspath(path))
+        for d in data.get("nodes", []):
+            o = d.get("opts") or {}
+            rel = o.pop("relpath", None)
+            if d.get("key") == READ_CSV and rel and not os.path.exists(o.get("filepath_or_buffer", "")):
+                cand = os.path.normpath(os.path.join(base, rel))
+                if os.path.exists(cand):
+                    o["filepath_or_buffer"] = cand
+        return cls.from_dict(data)
