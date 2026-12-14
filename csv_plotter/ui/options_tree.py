@@ -4,11 +4,12 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit,
-                               QSpinBox, QTreeWidget, QTreeWidgetItem)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox,
+                               QFileDialog, QHBoxLayout, QLineEdit, QPushButton,
+                               QSpinBox, QTreeWidget, QTreeWidgetItem, QWidget)
 
-from csv_plotter.options import (BOOL, CHOICE, COLUMN, COLUMNS, FLOAT, INT,
-                                 TEXT, Option)
+from csv_plotter.options import (BOOL, CHOICE, COLUMN, COLUMNS, FILE, FLOAT,
+                                 INT, MULTICHOICE, TEXT, Option)
 
 NONE_LABEL = "(なし)"
 
@@ -18,13 +19,19 @@ class OptionsTree(QTreeWidget):
         super().__init__(parent)
         self.setColumnCount(2)
         self.setHeaderLabels(["オプション", "値"])
-        self.setColumnWidth(0, 160)
+        self.setColumnWidth(0, 190)
         self._getters: dict[str, Any] = {}
 
     def build(self, options: Sequence[Option], columns: Sequence[str],
-              numeric_columns: Sequence[str]) -> None:
+              numeric_columns: Sequence[str], values: dict[str, Any] | None = None) -> None:
+        """values を渡すと、その値を初期状態にする（保存済みノードの設定など）。"""
+        from dataclasses import replace
+        if values:
+            options = [replace(o, default=values[o.key]) if o.key in values else o
+                       for o in options]
         self.clear()
         self._getters.clear()
+        self._auto_col = 0
         groups: dict[str, QTreeWidgetItem] = {}
         for opt in options:
             parent = groups.get(opt.group)
@@ -35,7 +42,12 @@ class OptionsTree(QTreeWidget):
                 groups[opt.group] = parent
             cols = list(numeric_columns if opt.numeric_only else columns)
             if opt.kind == COLUMNS:
+                if isinstance(opt.default, (list, tuple)):
+                    cols += [c for c in opt.default if c not in cols]
                 self._add_columns(parent, opt, cols)
+            elif opt.kind == MULTICHOICE:
+                self._add_columns(parent, opt, [str(c) for c in opt.choices],
+                                  checked=set(map(str, opt.default or [])))
             else:
                 item = QTreeWidgetItem(parent, [opt.label])
                 if opt.help:
@@ -44,7 +56,8 @@ class OptionsTree(QTreeWidget):
                 self.setItemWidget(item, 1, widget)
                 self._getters[opt.key] = getter
 
-    def _add_columns(self, parent, opt: Option, cols: list[str]) -> None:
+    def _add_columns(self, parent, opt: Option, cols: list[str],
+                     checked: set[str] | None = None) -> None:
         node = QTreeWidgetItem(parent, [opt.label])
         if opt.help:
             node.setToolTip(0, opt.help)
@@ -53,7 +66,8 @@ class OptionsTree(QTreeWidget):
         for i, c in enumerate(cols):
             ch = QTreeWidgetItem(node, [c])
             ch.setFlags(ch.flags() | Qt.ItemIsUserCheckable)
-            on = opt.default == "first" and i == 0
+            on = ((opt.default == "first" and i == 0) or (checked is not None and c in checked)
+                  or (isinstance(opt.default, (list, tuple)) and c in opt.default))
             ch.setCheckState(0, Qt.Checked if on else Qt.Unchecked)
             children.append(ch)
         self._getters[opt.key] = lambda: [
@@ -63,9 +77,15 @@ class OptionsTree(QTreeWidget):
         if opt.kind == COLUMN:
             w = QComboBox()
             items = ([NONE_LABEL] if opt.optional else []) + cols
+            if opt.default and opt.default not in items and opt.default != "first":
+                items.append(str(opt.default))
             w.addItems(items)
             if opt.default in items:
                 w.setCurrentText(opt.default)
+            elif not opt.optional and cols:
+                # X と Y が同じ列にならないよう、必須の列は順番に別の列を選んでおく
+                w.setCurrentText(cols[min(self._auto_col, len(cols) - 1)])
+                self._auto_col += 1
             return w, (lambda: None if w.currentText() in ("", NONE_LABEL)
                        else w.currentText())
         if opt.kind == CHOICE:
@@ -94,6 +114,22 @@ class OptionsTree(QTreeWidget):
             w.setSingleStep(opt.step or 0.1)
             w.setValue(float(opt.default or 0.0))
             return w, w.value
+        if opt.kind == FILE:
+            w = QWidget()
+            h = QHBoxLayout(w)
+            h.setContentsMargins(0, 0, 0, 0)
+            edit = QLineEdit(str(opt.default or ""))
+            btn = QPushButton("参照...")
+
+            def browse():
+                path, _ = QFileDialog.getOpenFileName(self, opt.label, "",
+                                                      "CSV (*.csv);;すべて (*.*)")
+                if path:
+                    edit.setText(path)
+            btn.clicked.connect(browse)
+            h.addWidget(edit, 1)
+            h.addWidget(btn)
+            return w, edit.text
         if opt.kind == TEXT:
             w = QLineEdit(str(opt.default or ""))
             return w, w.text

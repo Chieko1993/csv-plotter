@@ -119,3 +119,15 @@ def test_box_many_columns_fast_path(df):
     fig = render(plots.get("box"), df, {"ys": ["温度", "圧力", "条件"], "points": True,
                                         "palette": "deep"})
     assert [t.get_text() for t in fig.axes[0].get_xticklabels()] == ["温度", "圧力", "条件"]
+
+
+def test_estimate_grows_with_data(df):
+    from csv_plotter.estimate import estimate, update_speed_factor
+    big = pd.concat([df] * 2000, ignore_index=True)
+    small = estimate(plots.get("scatter"), df, {"x": "温度", "y": "圧力", "max_points": 0})
+    large = estimate(plots.get("scatter"), big, {"x": "温度", "y": "圧力", "max_points": 0})
+    thin = estimate(plots.get("scatter"), big, {"x": "温度", "y": "圧力", "max_points": 1000})
+    assert small.seconds < large.seconds and thin.points == 1000
+    pair = estimate(plots.get("pairplot"), big, {"max_points": 0})
+    assert pair.points == len(big) * 9 and "見積もり" in pair.text()
+    assert update_speed_factor(1.0, 10, 20) > 1.0

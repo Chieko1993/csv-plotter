@@ -9,9 +9,13 @@ import pandas as pd
 ENCODINGS = ("utf-8-sig", "cp932", "utf-8", "latin-1")
 
 
-def load_csv(path: str | Path) -> pd.DataFrame:
+def load_csv(path: str | Path, encoding: str = "auto") -> pd.DataFrame:
+    if encoding == "auto":
+        from csv_plotter.settings import settings
+        encoding = settings["encoding"]
+    encs = ENCODINGS if encoding in ("auto", "", None) else (encoding,)
     last_err: Exception | None = None
-    for enc in ENCODINGS:
+    for enc in encs:
         try:
             df = pd.read_csv(path, encoding=enc)
         except UnicodeDecodeError as e:

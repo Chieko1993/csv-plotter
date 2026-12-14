@@ -9,13 +9,14 @@ import sys
 
 from PyInstaller.utils.hooks import collect_submodules
 
-# グラフ種類のファイル (csv_plotter/plots/*.py) は動的に import されるので、
+# グラフ種類 (csv_plotter/plots/*.py) と操作 (csv_plotter/ops/*.py) は動的に import されるので、
 # 明示的に同梱させる。新しいグラフを足しても spec の修正は不要。
 sys.path.insert(0, SPECPATH)
 os.environ["PYTHONPATH"] = SPECPATH + os.pathsep + os.environ.get("PYTHONPATH", "")
-hiddenimports = collect_submodules("csv_plotter.plots")
-if not any(m.endswith(".pairplot") for m in hiddenimports):
-    raise SystemExit("plots のモジュールを集められませんでした")
+hiddenimports = collect_submodules("csv_plotter.plots") + collect_submodules("csv_plotter.ops")
+if not any(m.endswith(".pairplot") for m in hiddenimports) or \
+        not any(m.endswith(".aggregate") for m in hiddenimports):
+    raise SystemExit("plots / ops のモジュールを集められませんでした")
 
 a = Analysis(
     ["run.py"],
