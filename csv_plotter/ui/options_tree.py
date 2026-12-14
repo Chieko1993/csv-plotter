@@ -50,10 +50,11 @@ class OptionsTree(QTreeWidget):
             node.setToolTip(0, opt.help)
         node.setExpanded(True)
         children = []
-        for c in cols:
+        for i, c in enumerate(cols):
             ch = QTreeWidgetItem(node, [c])
             ch.setFlags(ch.flags() | Qt.ItemIsUserCheckable)
-            ch.setCheckState(0, Qt.Unchecked)
+            on = opt.default == "first" and i == 0
+            ch.setCheckState(0, Qt.Checked if on else Qt.Unchecked)
             children.append(ch)
         self._getters[opt.key] = lambda: [
             ch.text(0) for ch in children if ch.checkState(0) == Qt.Checked]
