@@ -12,7 +12,8 @@
 **全部 GUI（ツリー操作）で** できる、Windows 向けの小さなツールです。
 
 - Python のインストール不要・管理者権限不要（フォルダを置いて exe を起動するだけ）
-- ウイルス対策ソフトに消されにくいよう、PyInstaller の **onedir 形式・UPX 圧縮なし** でビルド
+- 自作の exe を使わず、**python.org 公式の署名付き「埋め込み版 Python」** にアプリを同梱して配布
+  （SmartScreen やウイルス対策に止められにくい）。PyInstaller の exe 版も予備で用意
 - 出力は PNG / PDF
 
 ## 使い方（Windows）
@@ -22,7 +23,7 @@
 1. GitHub の **Releases → 「最新ビルド (main)」** から `CSVPlotter-v<バージョン>-win64.zip` をダウンロード
    （バージョンのタグを打った場合はそのバージョンの Release にも置かれます）
 2. zip を展開して、好きな場所（例: `ドキュメント\CSVPlotter`）にフォルダごと置く
-3. `CSVPlotter\CSVPlotter.exe` をダブルクリック
+3. `CSVPlotter\CSVPlotter.bat` をダブルクリック
 4. 画面は4ページです
    - **1 データ**: CSV を開くと表・列の概要・統計値 (describe) が出ます。「値の検索」で
      特定の値がある行・列のインデックスを取得できます
@@ -36,7 +37,7 @@
 5. ノードの流れは「ファイル → ノードの流れを保存」で .json に保存でき、
    「pandas コードとして書き出す」で同じ処理の Python スクリプトにもなります
 
-> フォルダの中身（`_internal` など）は exe と一緒に置いたままにしてください。
+> フォルダの中身（`python` と `app`）は bat と一緒に置いたままにしてください。
 
 ## 開発
 
@@ -46,7 +47,8 @@ python -m venv .venv
 pip install -r requirements-dev.txt
 python run.py                     # 起動
 pytest -q                         # テスト
-pyinstaller --noconfirm --clean csv_plotter.spec   # dist/CSVPlotter/ にビルド
+powershell -ExecutionPolicy Bypass -File scripts\build_embedded.ps1   # 配布用 zip（埋め込み版 Python）
+pyinstaller --noconfirm --clean csv_plotter.spec   # 予備の exe 版 (dist/CSVPlotter/)
 ```
 
 ## 構成
