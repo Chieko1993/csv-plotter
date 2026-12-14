@@ -7,7 +7,7 @@ from typing import Any
 import pandas as pd
 from matplotlib.figure import Figure
 
-from csv_plotter.plots.base import PlotType
+from csv_plotter.plots.base import PlotType, apply_fonts
 
 SAVE_FORMATS = {".png": "png", ".pdf": "pdf"}
 
@@ -22,11 +22,14 @@ def render(plot_cls: type[PlotType], df: pd.DataFrame, opts: dict[str, Any],
     plot = plot_cls()
     df = plot.thin(df, opts)
     if plot_cls.figure_level:
-        return plot.draw_figure(df, opts)
+        fig = plot.draw_figure(df, opts)
+        apply_fonts(fig, opts)
+        return fig
     fig = figure if figure is not None else Figure(figsize=(7, 5))
     fig.clear()
     ax = fig.add_subplot(111)
     plot.draw(df, opts, ax)
+    apply_fonts(fig, opts)
     fig.tight_layout()
     return fig
 

@@ -26,7 +26,25 @@ LOOK_OPTIONS: tuple[Option, ...] = (
            choices=["best", "upper right", "upper left", "lower right",
                     "lower left", "outside"], group="体裁"),
     Option("grid", "グリッド線", "bool", default=True, group="体裁"),
+    Option("label_fontsize", "軸名の文字サイズ (0=自動)", "float", default=0.0,
+           minimum=0, maximum=40, step=1, group="体裁"),
+    Option("tick_fontsize", "目盛りの文字サイズ (0=自動)", "float", default=0.0,
+           minimum=0, maximum=40, step=1, group="体裁"),
 )
+
+
+def apply_fonts(fig, opts: dict[str, Any]) -> None:
+    """全部の軸の「軸名」「目盛り」の文字サイズをそろえて変える（0 は変えない）。"""
+    lab = float(opts.get("label_fontsize") or 0)
+    tick = float(opts.get("tick_fontsize") or 0)
+    if not lab and not tick:
+        return
+    for ax in fig.axes:
+        if lab:
+            ax.xaxis.label.set_fontsize(lab)
+            ax.yaxis.label.set_fontsize(lab)
+        if tick:
+            ax.tick_params(axis="both", labelsize=tick)
 AXIS_OPTIONS: tuple[Option, ...] = (
     Option("xlabel", "X軸ラベル (空=列名)", "text", default="", group="軸"),
     Option("ylabel", "Y軸ラベル (空=列名)", "text", default="", group="軸"),

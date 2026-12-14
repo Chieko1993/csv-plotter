@@ -131,3 +131,24 @@ def test_estimate_grows_with_data(df):
     pair = estimate(plots.get("pairplot"), big, {"max_points": 0})
     assert pair.points == len(big) * 9  # 数値列3つ and "見積もり" in pair.text()
     assert update_speed_factor(1.0, 10, 20) > 1.0
+
+
+def test_pairplot_point_size_and_label_font():
+    import numpy as np
+    import pandas as pd
+    from csv_plotter import plots
+    from csv_plotter.options import defaults
+    from csv_plotter.render import render
+    df = pd.DataFrame(np.random.default_rng(0).normal(size=(50, 3)), columns=list("abc"))
+    cls = plots.get("pairplot")
+    opts = {**defaults(cls.all_options()), "size": 3.0, "label_fontsize": 18.0, "tick_fontsize": 7.0}
+    fig = render(cls, df, opts)
+    ax = fig.axes[1]                       # 非対角のマス
+    assert ax.collections[0].get_sizes()[0] == 3.0
+    left = [a for a in fig.axes if a.get_ylabel()][0]
+    assert left.yaxis.label.get_fontsize() == 18.0
+    # 普通のグラフにも効く
+    sc = plots.get("scatter")
+    o = {**defaults(sc.all_options()), "x": "a", "y": "b", "label_fontsize": 20.0}
+    f2 = render(sc, df, o)
+    assert f2.axes[0].xaxis.label.get_fontsize() == 20.0
