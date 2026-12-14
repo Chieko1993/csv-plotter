@@ -1,0 +1,102 @@
+"""Option 定義からオプション編集ツリーを自動で組み立てるウィジェット。"""
+from __future__ import annotations
+
+from typing import Any, Sequence
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit,
+                               QSpinBox, QTreeWidget, QTreeWidgetItem)
+
+from csv_plotter.options import (BOOL, CHOICE, COLUMN, COLUMNS, FLOAT, INT,
+                                 TEXT, Option)
+
+NONE_LABEL = "(なし)"
+
+
+class OptionsTree(QTreeWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setColumnCount(2)
+        self.setHeaderLabels(["オプション", "値"])
+        self.setColumnWidth(0, 160)
+        self._getters: dict[str, Any] = {}
+
+    def build(self, options: Sequence[Option], columns: Sequence[str],
+              numeric_columns: Sequence[str]) -> None:
+        self.clear()
+        self._getters.clear()
+        groups: dict[str, QTreeWidgetItem] = {}
+        for opt in options:
+            parent = groups.get(opt.group)
+            if parent is None:
+                parent = QTreeWidgetItem(self, [opt.group])
+                parent.setFirstColumnSpanned(True)
+                parent.setExpanded(True)
+                groups[opt.group] = parent
+            cols = list(numeric_columns if opt.numeric_only else columns)
+            if opt.kind == COLUMNS:
+                self._add_columns(parent, opt, cols)
+            else:
+                item = QTreeWidgetItem(parent, [opt.label])
+                if opt.help:
+                    item.setToolTip(0, opt.help)
+                widget, getter = self._make_editor(opt, cols)
+                self.setItemWidget(item, 1, widget)
+                self._getters[opt.key] = getter
+
+    def _add_columns(self, parent, opt: Option, cols: list[str]) -> None:
+        node = QTreeWidgetItem(parent, [opt.label])
+        if opt.help:
+            node.setToolTip(0, opt.help)
+        node.setExpanded(True)
+        children = []
+        for c in cols:
+            ch = QTreeWidgetItem(node, [c])
+            ch.setFlags(ch.flags() | Qt.ItemIsUserCheckable)
+            ch.setCheckState(0, Qt.Unchecked)
+            children.append(ch)
+        self._getters[opt.key] = lambda: [
+            ch.text(0) for ch in children if ch.checkState(0) == Qt.Checked]
+
+    def _make_editor(self, opt: Option, cols: list[str]):
+        if opt.kind == COLUMN:
+            w = QComboBox()
+            items = ([NONE_LABEL] if opt.optional else []) + cols
+            w.addItems(items)
+            if opt.default in items:
+                w.setCurrentText(opt.default)
+            return w, (lambda: None if w.currentText() in ("", NONE_LABEL)
+                       else w.currentText())
+        if opt.kind == CHOICE:
+            w = QComboBox()
+            w.addItems([str(c) for c in opt.choices])
+            if opt.default is not None:
+                w.setCurrentText(str(opt.default))
+            choices = list(opt.choices)
+            return w, lambda: choices[w.currentIndex()] if choices else None
+        if opt.kind == BOOL:
+            w = QCheckBox()
+            w.setChecked(bool(opt.default))
+            return w, w.isChecked
+        if opt.kind == INT:
+            w = QSpinBox()
+            w.setRange(int(opt.minimum if opt.minimum is not None else -10**9),
+                       int(opt.maximum if opt.maximum is not None else 10**9))
+            w.setSingleStep(int(opt.step or 1))
+            w.setValue(int(opt.default or 0))
+            return w, w.value
+        if opt.kind == FLOAT:
+            w = QDoubleSpinBox()
+            w.setDecimals(3)
+            w.setRange(opt.minimum if opt.minimum is not None else -1e12,
+                       opt.maximum if opt.maximum is not None else 1e12)
+            w.setSingleStep(opt.step or 0.1)
+            w.setValue(float(opt.default or 0.0))
+            return w, w.value
+        if opt.kind == TEXT:
+            w = QLineEdit(str(opt.default or ""))
+            return w, w.text
+        raise ValueError(opt.kind)
+
+    def values(self) -> dict[str, Any]:
+        return {k: g() for k, g in self._getters.items()}
