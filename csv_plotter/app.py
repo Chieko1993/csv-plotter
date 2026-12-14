@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def smoke_test(win) -> int:
-    """exe ビルド後の起動確認用。全グラフを描いて終了する。"""
+    """配布物の起動確認用。全グラフを描いて PNG/PDF に保存し、終了する。"""
     import numpy as np
     import pandas as pd
 
@@ -90,7 +90,14 @@ def smoke_test(win) -> int:
 
     if len(plots.all_plot_types()) < 5 or len(ops.all_operations()) < 30:
         return 2  # プラグインが exe に同梱されていない
+    import tempfile
+    from pathlib import Path
+
+    from csv_plotter.render import save_figure
+    out = Path(tempfile.mkdtemp())
     for cls in plots.all_plot_types():
-        render(cls, df, autofill(cls.all_options(), list(df.columns), list(df.columns)))
+        fig = render(cls, df, autofill(cls.all_options(), list(df.columns), list(df.columns)))
+        save_figure(fig, out / f"{cls.key}.png")   # 軽くした配布物でも保存できるか
+        save_figure(fig, out / f"{cls.key}.pdf")
     win.close()
     return 0

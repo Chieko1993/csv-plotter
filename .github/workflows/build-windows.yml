@@ -49,25 +49,6 @@ jobs:
           if ($sig.Status -ne "Valid") { throw "pythonw.exe is not validly signed: $($sig.Status)" }
           Pop-Location
 
-      # ---- 予備: PyInstaller の exe 版（SmartScreen がブロックしない PC 向け）----
-      - name: Build exe (PyInstaller onedir, no UPX)
-        run: pyinstaller --noconfirm --clean csv_plotter.spec
-
-      - name: Smoke test exe
-        run: |
-          $env:QT_QPA_PLATFORM = "offscreen"
-          $env:CSV_PLOTTER_SMOKE = "1"
-          $p = Start-Process -FilePath dist\CSVPlotter\CSVPlotter.exe -PassThru -Wait
-          if ($p.ExitCode -ne 0) { throw "smoke test failed: $($p.ExitCode)" }
-
-      # exe 版は CI での動作確認だけ（会社 PC では SmartScreen に止められるので配布しない）
-      - name: Zip exe
-        run: |
-          $v = (Select-String -Path csv_plotter\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
-          $name = "CSVPlotter-v$v-win64-exe.zip"
-          Compress-Archive -Path dist\CSVPlotter -DestinationPath $name
-          "EXEZIP=$name" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-
       # Actions の保存容量が上限のときもビルド自体は成功扱いにする
       - uses: actions/upload-artifact@v4
         continue-on-error: true

@@ -13,7 +13,7 @@
 
 - Python のインストール不要・管理者権限不要（フォルダを置いて CSVPlotter.bat を起動するだけ）
 - 自作の exe を使わず、**python.org 公式の署名付き「埋め込み版 Python」** にアプリを同梱して配布
-  （SmartScreen やウイルス対策に止められにくい）。PyInstaller の exe 版は CI での確認用で、配布はしていません
+  （SmartScreen やウイルス対策に止められにくい）。これが正式版です（exe 版は廃止しました）
 - 出力は PNG / PDF
 
 ## 使い方（Windows）
@@ -48,7 +48,6 @@ pip install -r requirements-dev.txt
 python run.py                     # 起動
 pytest -q                         # テスト
 powershell -ExecutionPolicy Bypass -File scripts\build_embedded.ps1   # 配布用 zip（埋め込み版 Python）
-pyinstaller --noconfirm --clean csv_plotter.spec   # 予備の exe 版 (dist/CSVPlotter/)
 ```
 
 ## 構成
@@ -82,7 +81,7 @@ csv_plotter/
 
 ## グラフの種類を追加する
 
-`csv_plotter/plots/` に新しいファイルを1つ置くだけです。GUI や spec の修正は不要です。
+`csv_plotter/plots/` に新しいファイルを1つ置くだけです。GUI の修正は不要です。
 
 ```python
 # csv_plotter/plots/violin.py
