@@ -9,7 +9,9 @@
 
 ## 使い方（Windows）
 
-1. GitHub の **Releases → 「最新ビルド (main)」** から `CSVPlotter-windows.zip` をダウンロード
+詳しくは [使い方ガイド](docs/GUIDE.md)。
+
+1. GitHub の **Releases → 「最新ビルド (main)」** から `CSVPlotter-v<バージョン>-win64.zip` をダウンロード
    （バージョンのタグを打った場合はそのバージョンの Release にも置かれます）
 2. zip を展開して、好きな場所（例: `ドキュメント\CSVPlotter`）にフォルダごと置く
 3. `CSVPlotter\CSVPlotter.exe` をダブルクリック
