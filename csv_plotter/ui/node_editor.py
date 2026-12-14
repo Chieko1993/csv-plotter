@@ -119,6 +119,10 @@ class NodeItem(QGraphicsObject):
         self.status = ""
         self.error = False
         names = (ops.get(n.key).input_names if n.n_inputs else ())
+        # 横幅は名前に合わせる（Windows のフォントは幅が広いので、「名前  #999  (無効)」が
+        # 必ず入る幅にする。最低 W）
+        fm = QFontMetrics(self.fonts()[0])
+        self.w = max(W, fm.horizontalAdvance(f"{n.key}  #999  (無効)") + 24)
         # 入力が2つ以上のノードは、入力の丸が離れるよう縦に長くする
         self.h = H if n.n_inputs <= 1 else HEAD + 24 * n.n_inputs + 10
         self.in_ports = []
@@ -129,7 +133,7 @@ class NodeItem(QGraphicsObject):
             port.setPos(0, y)
             self.in_ports.append(port)
         self.out_port = PortItem(self, True, 0)
-        self.out_port.setPos(W, self.h / 2)
+        self.out_port.setPos(self.w, self.h / 2)
         self.setToolTip(self._tooltip())
 
     def _tooltip(self) -> str:
@@ -140,7 +144,7 @@ class NodeItem(QGraphicsObject):
         return f"{cls.key}: {cls.summary}\nヘルプ: {cls.doc_url()}"
 
     def boundingRect(self):
-        return QRectF(-2, -2, W + 4, self.h + 4)
+        return QRectF(-2, -2, self.w + 4, self.h + 4)
 
     @staticmethod
     def title_text(n) -> str:
@@ -161,6 +165,7 @@ class NodeItem(QGraphicsObject):
         n = self._scene.graph.nodes.get(self.nid)
         if n is None:
             return
+        W = self.w  # noqa: N806  このノードの横幅
         rect = QRectF(0, 0, W, self.h)
         border = QColor("#e53935") if self.error else (
             QColor("#1e88e5") if self.isSelected() else QColor("#444"))
@@ -280,7 +285,7 @@ class NodeScene(QGraphicsScene):
         if pos is None:
             if sel is not None:
                 sp = self.items_by_id[sel].pos()
-                pos = QPointF(sp.x() + W + 60, sp.y())
+                pos = QPointF(sp.x() + self.items_by_id[sel].w + 60, sp.y())
                 while any(abs(i.pos().x() - pos.x()) < 20 and abs(i.pos().y() - pos.y()) < 20
                           for i in self.items_by_id.values()):
                     pos += QPointF(0, H + 30)

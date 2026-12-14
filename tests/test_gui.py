@@ -285,8 +285,10 @@ def test_node_text_fits_for_every_node_type(win):
         nid = np_.add_node(key, select=False)
         item = np_.scene.items_by_id[nid]
         n = win.state.graph.nodes[nid]
-        n.id = 99                                   # 番号が2桁でも収まるか
-        assert fm.horizontalAdvance(NodeItem.title_text(n)) <= W - 18, key
+        n.id, n.enabled = 999, False                # 番号が3桁・無効でも収まるか
+        assert item.w >= W
+        assert fm.horizontalAdvance(NodeItem.title_text(n)) <= item.w - 18, key
+        n.enabled = True
         n.id = nid
         if len(item.in_ports) > 1:
             assert all(pt.y() > HEAD for pt in item.in_ports), key   # 見出しと重ならない
