@@ -234,6 +234,36 @@ class PlotType:
             df[col] = pd.Categorical(s.astype("string"), categories=cats, ordered=True)
         return df
 
+    #: 文字の列を数値の軸（散布図・トレンドの X/Y）に使ってよい種類の数の上限。
+    #: これを超えると目盛りが何万個にもなり、描画に何分もかかる（固まったように見える）
+    TEXT_AXIS_MAX = 300
+
+    def text_axis(self, df: pd.DataFrame, col: str | None, label: str) -> pd.DataFrame:
+        """軸に文字の列が選ばれたとき: 日時に読めれば日時にし、種類が多すぎればエラーにする。"""
+        if not col or col not in df.columns:
+            return df
+        s = df[col]
+        if not (pd.api.types.is_object_dtype(s) or pd.api.types.is_string_dtype(s)):
+            return df
+        from csv_plotter.data import looks_like_datetime, to_datetime
+        if looks_like_datetime(s):
+            conv = to_datetime(s)
+            if conv.notna().sum() >= s.notna().sum() * 0.95:
+                df = df.copy()
+                df[col] = conv
+                self.notes.append(f"{label}の「{col}」は文字の列だったので、日時として読みました")
+                return df
+        n = s.nunique()
+        if n > self.TEXT_AXIS_MAX:
+            raise ValueError(
+                f"{label}の「{col}」は文字の列で、値の種類が {n:,} 個あります。\n"
+                f"このまま描くと目盛りが {n:,} 個になり、とても時間がかかります（固まったように見えます）。\n"
+                "日時なら to_datetime ノードで日時に、数値なら to_numeric ノードで数値にしてから"
+                "選んでください。\n"
+                "（日付と時刻をつなぐときは df[\"Date\"] + \" \" + df[\"Time\"] のように空白を入れると、"
+                "日時として読めます）")
+        return df
+
     @staticmethod
     def group_count_check(df: pd.DataFrame, col: str | None, what: str,
                           limit: int = 60) -> None:

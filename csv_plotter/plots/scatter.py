@@ -38,6 +38,7 @@ class ScatterPlot(PlotType):
         x, y, hue, style = opts["x"], opts["y"], opts.get("hue"), opts.get("style")
         if x == y:
             self.notes.append("X と Y に同じ列が選ばれています")
+        df = self.text_axis(self.text_axis(df, x, "X軸"), y, "Y軸")
         df = self.as_category(self.as_category(df, hue), style)
         pal = self.hue_palette(opts, hue, df)
         plot_df = df

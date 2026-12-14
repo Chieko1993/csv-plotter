@@ -41,7 +41,8 @@ def datetime_columns(df: pd.DataFrame) -> list[str]:
 
 
 # 2026/12/01 09:00:00, 2026-12-01, 2026-12-01T09:00, 09:00:00 など
-_DATE_LIKE = re.compile(r"^\s*(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}([ T]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?)?"
+# （日付と時刻が空白なしでくっついた 2026/12/0109:00:00 も読む）
+_DATE_LIKE = re.compile(r"^\s*(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}([ T]?\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?)?"
                         r"|\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?)\s*$")
 
 
@@ -52,8 +53,15 @@ def looks_like_datetime(s: pd.Series, sample: int = 50) -> bool:
     return len(vals) > 0 and all(_DATE_LIKE.match(v) for v in vals)
 
 
+_GLUED = re.compile(r"^(\s*\d{4}[-/.]\d{1,2}[-/.]\d{2})(\d{1,2}:\d{2})")
+
+
 def to_datetime(s: pd.Series) -> pd.Series:
     """文字の列を日時にする（読めない値は空欄 NaT）。"""
+    if pd.api.types.is_object_dtype(s) or pd.api.types.is_string_dtype(s):
+        head = s.dropna().astype(str).head(50)
+        if len(head) and head.str.match(_GLUED).all():
+            s = s.astype("string").str.replace(_GLUED, r"\1 \2", regex=True)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:

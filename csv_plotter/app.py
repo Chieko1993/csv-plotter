@@ -59,28 +59,21 @@ def font_has_japanese(name: str) -> bool:
         return False
 
 
-def _install_error_log() -> None:
-    """pythonw.exe で起動するとエラーが見えないので、ログとダイアログに出す。"""
-    import traceback
-    from pathlib import Path
+def _install_error_log(app) -> None:
+    """pythonw.exe で起動するとエラーが見えないので、レポートに書いてダイアログにも出す。
+    フリーズ・クラッシュの記録もここで始める（csv_plotter.crash）。"""
+    from csv_plotter import crash
 
-    from csv_plotter.settings import config_path
-
-    log = Path(config_path()).with_name("error.log")
+    crash.install(app)
+    base = sys.excepthook
 
     def hook(exc_type, exc, tb):
-        text = "".join(traceback.format_exception(exc_type, exc, tb))
+        base(exc_type, exc, tb)
         try:
-            log.parent.mkdir(parents=True, exist_ok=True)
-            with open(log, "a", encoding="utf-8") as f:
-                f.write(text + "\n")
-        except OSError:
-            pass
-        try:
-            from PySide6.QtWidgets import QApplication, QMessageBox
-            if QApplication.instance() is not None:
-                QMessageBox.critical(None, "CSV Plotter エラー",
-                                     f"{exc_type.__name__}: {exc}\n\n詳細: {log}")
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.critical(None, "CSV Plotter エラー",
+                                 f"{exc_type.__name__}: {exc}\n\n"
+                                 "記録しました（ヘルプ → エラーレポートを作成 で送れます）")
         except Exception:  # noqa: BLE001
             pass
 
@@ -89,16 +82,21 @@ def _install_error_log() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
-    if not os.environ.get("CSV_PLOTTER_SMOKE"):
-        _install_error_log()
     setup_style()
     app = QApplication(argv)
+    if not os.environ.get("CSV_PLOTTER_SMOKE"):
+        _install_error_log(app)
     from csv_plotter.ui.main_window import MainWindow
 
     win = MainWindow()
     win.show()
     if os.environ.get("CSV_PLOTTER_SMOKE"):
         return smoke_test(win)
+    from csv_plotter import crash
+    if crash.previous_run_was_unclean():
+        win.statusBar().showMessage(
+            "前回は正常に終了しませんでした。ヘルプ → エラーレポートを作成 で記録をまとめられます",
+            30000)
     if len(argv) > 1:  # CSV をアイコンにドラッグ&ドロップして起動した場合
         win.load(argv[1])
     return app.exec()

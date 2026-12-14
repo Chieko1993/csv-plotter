@@ -284,3 +284,41 @@ def test_line_with_second_and_third_y_axes(tmp_path):
     assert fig.axes[1].get_ylabel() == "温度 (℃)" and fig.axes[1].get_ylim() == (0, 40)
     assert [t.get_text() for t in fig.axes[0].get_legend().get_texts()] == ["液面", "フロート", "温度", "流量"]
     save_figure(fig, tmp_path / "m.png", dpi=50)
+
+
+def test_text_axis_is_read_as_datetime_or_rejected_quickly():
+    import time
+    n = 5000
+    t = pd.date_range("2026-12-01", periods=n, freq="s")
+    df = pd.DataFrame({"Date": t.strftime("%Y/%m/%d"), "Time": t.strftime("%H:%M:%S"),
+                       "v": np.arange(n, dtype=float)})
+    df["Date_Time"] = df["Date"] + df["Time"]          # 空白なしでつないだ文字の列
+    for key in ("line", "scatter"):
+        cls = plots.get(key)
+        o = autofill(cls.all_options(), list(df.columns), ["v"])
+        o.update({"x": "Date_Time", "y": "v", "ys": ["v"]})
+        t0 = time.perf_counter()
+        fig = render(cls, df, o)
+        assert time.perf_counter() - t0 < 10
+        assert any("日時として読みました" in s for s in fig._notes)
+    df["code"] = [f"A{i}" for i in range(n)]           # 日時でない文字の列 → すぐエラー
+    cls = plots.get("scatter")
+    o = autofill(cls.all_options(), list(df.columns), ["v"])
+    o.update({"x": "code", "y": "v"})
+    with pytest.raises(ValueError, match="to_datetime"):
+        render(cls, df, o)
+
+
+def test_crash_report(tmp_path, monkeypatch):
+    from csv_plotter import crash
+    monkeypatch.setattr(crash, "report_dir", lambda: tmp_path / "reports")
+    crash.breadcrumb("グラフ描画 開始: scatter")
+    try:
+        raise RuntimeError("test")
+    except RuntimeError:
+        import sys
+        crash.log_exception(*sys.exc_info())
+    p = crash.make_report("ノード数: 3")
+    text = p.read_text(encoding="utf-8")
+    assert "RuntimeError: test" in text and "グラフ描画 開始" in text and "ノード数: 3" in text
+    assert "## 今のスレッド" in text
