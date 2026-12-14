@@ -171,10 +171,18 @@ class Cov(Operation):
                       maximum=10))
 
     def kwargs(self, df, opts):
-        kw = {"ddof": int(opts.get("ddof", 1)), "numeric_only": True}
+        kw = {"ddof": int(opts.get("ddof", 1))}
         if int(opts.get("min_periods", 0) or 0):
             kw["min_periods"] = int(opts["min_periods"])
         return kw
+
+    # 日時の列があると numeric_only=True でも失敗するので、数値の列だけにしてから計算する
+    def apply(self, df, opts, *others):
+        return df.select_dtypes("number").cov(**self.kwargs(df, opts))
+
+    def code(self, opts, df=None, others=()):
+        args = ", ".join(f"{k}={py(v)}" for k, v in self.kwargs(df, opts).items())
+        return f"df = df.select_dtypes('number').cov({args})"
 
 
 @register
@@ -229,3 +237,57 @@ class PivotTable(Operation):
 
     def code(self, opts, df=None, others=()):
         return super().code(opts, df, others) + "\n" + FLAT_CODE
+
+
+RESAMPLE_FUNCS = ["mean", "median", "sum", "min", "max", "first", "last", "count", "std"]
+
+
+@register
+class Resample(Operation):
+    key = "resample"
+    category = CAT
+    order = 25
+    summary = "時刻の列で一定の間隔（1分ごと、1時間ごと…）にまとめて集計"
+    options = (
+        Option("on", "on (日時の列)", "column"),
+        Option("rule", "rule (間隔。例: 10s, 1min, 15min, 1h, 1D)", "text", default="1min"),
+        Option("func", "集計", "choice", default="mean", choices=RESAMPLE_FUNCS),
+        Option("closed", "closed (区間のどちらの端を含むか)", "choice", default="left",
+               choices=["left", "right"], group="細かい設定"),
+        Option("label", "label (時刻の表示を区間のどちらの端に)", "choice", default="left",
+               choices=["left", "right"], group="細かい設定"),
+        Option("dropna", "空の区間 (データなし) の行を消す", "bool", default=False),
+    )
+
+    def _parts(self, opts, df=None):
+        self.require(opts, "on", "rule")
+        on, rule = opts["on"], str(opts["rule"]).strip()
+        try:
+            pd.tseries.frequencies.to_offset(rule)
+        except ValueError:
+            raise ValueError(f"rule「{rule}」が読めません（例: 10s, 1min, 1h, 1D）") from None
+        if df is not None and not pd.api.types.is_datetime64_any_dtype(df[on]):
+            raise ValueError(f"「{on}」は日時の列ではありません（to_datetime で日時にしてください）")
+        f = opts.get("func", "mean")
+        kw = {"on": on}
+        for k in ("closed", "label"):
+            if opts.get(k, "left") != "left":
+                kw[k] = opts[k]
+        num = "numeric_only=True" if f in ("mean", "median", "sum", "std") else ""
+        return rule, kw, f, num
+
+    def apply(self, df, opts, *others):
+        rule, kw, f, num = self._parts(opts, df)
+        if df.empty:
+            raise ValueError("データが 0 行です")
+        r = df.resample(rule, **kw)
+        out = getattr(r, f)(numeric_only=True) if num else getattr(r, f)()
+        if opts.get("dropna"):
+            out = out.dropna(how="all")
+        return out.reset_index()
+
+    def code(self, opts, df=None, others=()):
+        rule, kw, f, num = self._parts(opts)
+        args = ", ".join(f"{k}={py(v)}" for k, v in kw.items())
+        tail = ".dropna(how='all')" if opts.get("dropna") else ""
+        return f"df = df.resample({py(rule)}, {args}).{f}({num}){tail}.reset_index()"

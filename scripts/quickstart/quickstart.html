@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<style>
+@page { size: A4 landscape; margin: 12mm 14mm; }
+body { font-family: "Noto Sans CJK JP", sans-serif; color: #222; font-size: 11pt; line-height: 1.55; }
+section { break-after: page; }
+section:last-child { page-break-after: auto; }
+h1 { font-size: 26pt; margin: 30mm 0 6mm; color: #1f4e8c; }
+h2 { font-size: 16pt; color: #1f4e8c; border-bottom: 2px solid #1f4e8c; padding-bottom: 2mm; margin: 0 0 4mm; }
+.cols { display: flex; gap: 8mm; }
+.cols .text { flex: 0 0 27%; font-size: 10.5pt; }
+.cols .pic { flex: 1; }
+img { max-width: 100%; max-height: 160mm; border: 1px solid #bbb; }
+ol, ul { padding-left: 6mm; margin: 2mm 0; }
+li { margin: 1.2mm 0; }
+code { background: #f1f3f6; padding: 0 1.5mm; border-radius: 2px; font-family: "Noto Sans Mono CJK JP", monospace; font-size: 10pt; }
+.tip { background: #fff7e0; border-left: 4px solid #f0b400; padding: 2mm 3mm; margin-top: 3mm; font-size: 10pt; }
+.page { text-align: right; color: #999; font-size: 9pt; margin-top: 3mm; }
+.flow { font-size: 12pt; background: #eef3fa; padding: 3mm 4mm; border-radius: 3px; margin: 3mm 0; }
+table.t { border-collapse: collapse; font-size: 10pt; } table.t td, table.t th { border: 1px solid #ccc; padding: 1mm 2mm; }
+</style></head><body>
+
+<section>
+<h1>CSV Plotter クイックスタート</h1>
+<p style="font-size:14pt">時系列データ（時刻ごとの測定値）を読み込んで、<br>きれいにして、グラフにするまでの流れを 10 ページで紹介します。</p>
+<div class="flow">CSV を読む → ノードでデータを整える → グラフを描く → PNG / PDF に保存</div>
+<ul>
+<li>使うデータ：zip に入っている <code>sample_timeseries.csv</code>（架空のデータ）<br>
+2台の装置 A・B を 10 秒ごとに 2 時間測った想定です。温度に空欄と飛び値が1つ入っています。</li>
+<li>インストール・管理者権限は不要です。<code>CSVPlotter.bat</code> をダブルクリックで起動します。</li>
+<li>ボタンや設定の名前は pandas の名前と同じです。各ノードの「使用例」と「pandas ヘルプ」で詳しく見られます。</li>
+</ul>
+<div class="page">1</div>
+</section>
+
+<section>
+<h2>1. CSV を開く（1 データ）</h2>
+<div class="cols"><div class="text">
+<ol>
+<li>メニュー「ファイル → CSV を開く」で <code>sample_timeseries.csv</code> を選ぶ（ウィンドウへのドラッグでも開けます）</li>
+<li>「1 データ」に表が出ます。左は列ごとの型・件数・最小 / 最大 / 平均</li>
+<li>「日時」の列は自動で<b>日時の型</b>になります。グラフの横軸にそのまま使えます</li>
+</ol>
+<div class="tip">文字化けしたり、列が1つにまとまってしまうときは「読み取り形式 (read_csv)」タブで文字コード・区切り文字を変えて「読み直す」を押します。</div>
+</div><div class="pic"><img src="01_data.png"></div></div>
+<div class="page">2</div>
+</section>
+
+<section>
+<h2>2. まずは生のデータを見る（3 グラフ）</h2>
+<div class="cols"><div class="text">
+<ol>
+<li>「3 グラフ」を開き、描くデータに <code>read_csv</code> または次のページの「装置A」を選ぶ</li>
+<li>グラフの種類「トレンド (折れ線)」、X軸「日時」、Y軸「温度_C」にチェック</li>
+<li>「描画」を押す</li>
+</ol>
+<p>10:25 ごろに 60℃ の飛び値があるのが分かります。次のページから、ノードでこれを取り除きます。</p>
+<div class="tip">「軸 → 日時の軸の表示」で 日付のみ / 時刻のみ / 日付と時刻 を選べます。</div>
+</div><div class="pic"><img src="05a_raw.png"></div></div>
+<div class="page">3</div>
+</section>
+
+<section>
+<h2>3. ノードの基本（2 ノード）</h2>
+<div class="cols"><div class="text">
+<ul>
+<li>ノード＝データに対する1つの操作。左の一覧から<b>ダブルクリック</b>（またはドラッグ）で追加します</li>
+<li>ノードを選んだ状態で追加すると、自動でそのノードの後ろにつながります</li>
+<li>右側で設定を変えると自動で計算され、下に結果の表（先頭の行 / 統計量）が出ます</li>
+<li>名前を付けると、グラフの「描くデータ」で見つけやすくなります</li>
+<li>Ctrl+Z で元に戻す、Ctrl+C / Ctrl+V でコピー、「pandas コードをコピー」で同じ処理の Python コードも取れます</li>
+</ul>
+</div><div class="pic"><img src="02_nodes.png"></div></div>
+<div class="page">4</div>
+</section>
+
+<section>
+<h2>4. 装置ごとに分ける（query）</h2>
+<div class="cols"><div class="text">
+<ol>
+<li><code>read_csv</code> を選んで、一覧の「query」をダブルクリック</li>
+<li>条件を「装置 == A」にする（and / or で組み合わせもできます）</li>
+<li>名前に「装置A」と入れる</li>
+<li>同じように <code>read_csv</code> から「装置B」の query も作る</li>
+</ol>
+<div class="tip">使い方に迷ったら、ノードを選んで右上の「使用例」。どんな時に使うか・設定例・変換前 → 変換後の表が出ます。</div>
+</div><div class="pic"><img src="03_query.png"></div></div>
+<div class="page">5</div>
+</section>
+
+<section>
+<h2>5. 空欄を埋めて、飛び値を除き、1分平均にする</h2>
+<div class="cols"><div class="text">
+<p>「装置A」の後ろに、次の順でノードをつなぎます。</p>
+<table class="t">
+<tr><th>ノード</th><th>設定</th><th>何をする</th></tr>
+<tr><td>interpolate</td><td>method: linear</td><td>空欄を前後の値で補う</td></tr>
+<tr><td>query</td><td>温度_C &lt; 40</td><td>飛び値を除く</td></tr>
+<tr><td>resample</td><td>on: 日時, rule: 1min, mean</td><td>1分ごとの平均にまとめる</td></tr>
+</table>
+<div class="tip">rule は <code>10s</code>（10秒）、<code>15min</code>、<code>1h</code>、<code>1D</code> のように書きます。移動平均なら rolling、変化量なら diff を使います。</div>
+</div><div class="pic"><img src="04_example.png" style="max-height:140mm"></div></div>
+<div class="page">6</div>
+</section>
+
+<section>
+<h2>6. きれいにしたデータでトレンド図</h2>
+<div class="cols"><div class="text">
+<ol>
+<li>「3 グラフ」の描くデータで「飛び値を除く」（または「1分平均」）を選ぶ</li>
+<li>X軸「日時」、Y軸「温度_C」で描画</li>
+<li>単位の違う列を重ねたいときは「Y軸を増やす → 右のY軸 (2本目)」に流量などをチェック</li>
+</ol>
+<div class="tip">「体裁 → 描き方」で 線 / 点だけ / 線と点 を選べます。点が多いときは「速度 → 描画する最大点数」で間引けます。</div>
+</div><div class="pic"><img src="06_trend2.png"></div></div>
+<div class="page">7</div>
+</section>
+
+<section>
+<h2>7. 装置 A と B を比べる</h2>
+<div class="cols"><div class="text">
+<p><b>方法1：色で分ける</b>（同じデータの中で）<br>read_csv をそのまま描き、「重ね描き → 色で分ける列」に「装置」。</p>
+<p><b>方法2：4 複数グラフ</b>（別々のノードを重ねる）<br>「+レイヤー」でレイヤーを足し、それぞれのノード（飛び値を除いた装置A・装置B）と X / Y の列を選んで描画。右軸にも振り分けられます。</p>
+<div class="tip">複数グラフの設定は、ノードの流れ (.json) を保存すると一緒に保存されます。</div>
+</div><div class="pic"><img src="10_multi.png"></div></div>
+<div class="page">8</div>
+</section>
+
+<section>
+<h2>8. 関係を見る：散布図のカラーマップと相関ヒートマップ</h2>
+<div class="cols"><div class="text">
+<ul>
+<li><b>散布図</b>：X「温度_C」、Y「圧力_kPa」。「色を連続値で → 色を連続的に変える列」に「日時」を選ぶと、時間とともに点がどう動いたかが色で分かります</li>
+<li><b>ヒートマップ</b>：「相関行列 (corr)」で列を選ぶと、列どうしの相関係数が一覧になります</li>
+<li><b>回帰プロット (regplot)</b>：回帰直線と式・R² を表示します</li>
+</ul>
+</div><div class="pic"><img src="08_scatter_cmap.png"></div></div>
+<div class="page">9</div>
+</section>
+
+<section>
+<h2>9. 保存と、困ったとき</h2>
+<div class="cols"><div class="text" style="flex:0 0 48%">
+<ul>
+<li><b>グラフの保存</b>：「保存 (PNG/PDF)...」。dpi や大きさは「保存」の設定で変えられます</li>
+<li><b>処理の流れの保存</b>：「ファイル → ノードの流れを保存」。次回は同じ流れに別の CSV を読ませるだけで同じ処理ができます</li>
+<li><b>結果を CSV に</b>：ノードを選んで「CSV に書き出す...」</li>
+<li><b>動かない・固まった</b>：「ヘルプ → エラーレポートを作成」。ユーザー名は ~ に置き換えて保存されます</li>
+<li><b>人から受け取った流れ (.json)</b>：自由記述 (expression) の式が入っていると、開く前に確認が出ます。信頼できるファイルだけ開いてください</li>
+</ul>
+</div><div class="pic"><img src="09_heatmap.png"></div></div>
+<div class="page">10</div>
+</section>
+
+</body></html>

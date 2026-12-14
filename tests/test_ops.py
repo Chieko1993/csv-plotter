@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from csv_plotter import ops
+from csv_plotter.ops.strings import METHODS as STR_METHODS
 from csv_plotter.options import autofill
 
 DF = pd.DataFrame({"a": [1.0, 2, np.nan, 4, 4], "b": [5, 6, 7, 8, 8],
@@ -17,15 +18,29 @@ SPECIAL = {
     "merge": {"on": "g", "_others": [DF.groupby("g", as_index=False)["b"].sum()]},
     "concat": {"_others": [DF]},
     "assign": {"right": "b"},
+    "str": {"column": "g", "pat": "x", "repl": "X"},
+    "add": {"_others": [DF * 2]}, "sub": {"_others": [DF.head(3)], "align": "インデックスで合わせる",
+                                            "fill_value": "0"},
+    "mul": {"_others": [DF]}, "div": {"_others": [DF]},
+    "combine_first": {"_others": [DF.fillna(-1)]},
+    "compare": {"_others": [DF.assign(a=[1.0, 9, np.nan, 4, 5])]},
+    "merge_asof": {"on": "b", "_others": [pd.DataFrame({"b": [4, 6, 9], "z": [1, 2, 3]})],
+                   "_df": DF.dropna(), "tolerance": "1"},
+    "resample": {"on": "t", "rule": "2min",
+                 "_df": DF.assign(t=pd.date_range("2026-01-01", periods=5, freq="min"))},
 }
 
 
 def test_operation_names_are_pandas_names():
     for cls in ops.all_operations():
-        if cls.key == "str.cat":
-            assert hasattr(pd.Series.str, "cat")
+        if cls.key in ("str.cat", "str"):
+            assert hasattr(pd.Series, "str")
             continue
-        if cls.key in ("expression", "to_numeric", "to_datetime", "concat"):
+        if cls.key == "np":
+            continue
+        if cls.key == "normalize":
+            continue
+        if cls.key in ("expression", "to_numeric", "to_datetime", "concat", "merge_asof"):
             assert cls.key == "expression" or hasattr(pd, cls.key), cls.key
             continue
         assert hasattr(pd.DataFrame, cls.key), cls.key
@@ -181,3 +196,97 @@ def test_expression_can_use_str_and_other_builtins():
         E.apply(df, {"expr": "open('x.txt')"})
     with pytest.raises(NameError):
         E.apply(df, {"expr": "__import__('os')"})
+
+
+S = pd.DataFrame({"s": ["Ａ1-b_2", " ab ", None, "x-y-z"], "v": [1.5, 2.0, 3.0, 4.0]})
+STR_CASES = {
+    "replace": {"pat": "-", "repl": "+"}, "contains": {"pat": "b"},
+    "startswith": {"pat": "x"}, "endswith": {"pat": "z"}, "match": {"pat": "x"},
+    "fullmatch": {"pat": "x.*"}, "extract": {"pat": r"(\w)-(\w)"},
+    "split": {"pat": "-"}, "rsplit": {"pat": "-", "n": 1}, "partition": {"sep": "-"},
+    "rpartition": {"sep": "-"}, "get_dummies": {"sep": "-"},
+    "slice": {"start": "1", "stop": "3"}, "slice_replace": {"start": "0", "stop": "1", "repl": "#"},
+    "get": {"i": 0}, "removeprefix": {"prefix": "x"}, "removesuffix": {"suffix": "z"},
+    "count": {"pat": "-"}, "find": {"sub": "-"}, "rfind": {"sub": "-", "start": "1"},
+    "pad": {"width": 8, "fillchar": "*"}, "center": {"width": 8, "fillchar": "*"},
+}
+
+
+@pytest.mark.parametrize("method", list(STR_METHODS))
+def test_str_every_method(method):
+    from csv_plotter.ops.strings import METHODS, _label
+    from csv_plotter.options import defaults
+    cls = ops.get("str")
+    o = defaults(cls.options) | {"column": "s", "method": _label(method)}
+    o.update(STR_CASES.get(method, {}))
+    out = cls().apply(S.copy(), o)
+    assert len(out.columns) > len(S.columns)
+    ns = {"df": S.copy(), "pd": pd, "np": np}
+    exec(cls().code(o, S), ns)
+    pd.testing.assert_frame_equal(ns["df"], out, check_dtype=False)
+    if METHODS[method][2]:
+        assert any(c.startswith(f"s_{method}_") for c in out.columns)
+
+
+def test_str_examples():
+    from csv_plotter.ops.strings import _label
+    cls = ops.get("str")
+    o = {"column": "s", "method": _label("normalize"), "form": "NFKC", "name": "s"}
+    assert cls().apply(S, o)["s"][0] == "A1-b_2"
+    o = {"column": "s", "method": _label("split"), "pat": "-", "name": "p"}
+    out = cls().apply(S, o)
+    assert list(out.loc[3, ["p_0", "p_1", "p_2"]]) == ["x", "y", "z"]
+    o = {"column": "v", "method": _label("replace"), "pat": ".", "repl": ",", "regex": False}
+    assert cls().apply(S, o)["v_replace"][0] == "1,5"
+    with pytest.raises(ValueError, match="pat"):
+        cls().apply(S, {"column": "s", "method": _label("contains"), "pat": ""})
+
+
+def test_math_trig_degrees_and_log():
+    cls = ops.get("np")
+    d = pd.DataFrame({"deg": [0.0, 30, 90], "v": [1.0, 10, 100]})
+    lab = {v: k for k, v in __import__("csv_plotter.ops.mathfunc", fromlist=["LABELS"]).LABELS.items()}
+    out = cls().apply(d, {"columns": ["deg"], "func": lab["sin"], "unit": "度 (°)"})
+    assert np.allclose(out["deg_sin"], [0, 0.5, 1])
+    out = cls().apply(pd.DataFrame({"x": [0.5]}), {"columns": ["x"], "func": lab["arcsin"],
+                                                   "unit": "度 (°)"})
+    assert np.isclose(out["x_arcsin"][0], 30)
+    out = cls().apply(d, {"columns": ["v"], "func": lab["log10"], "suffix": ""})
+    assert list(out["v"]) == [0, 1, 2]
+    out = cls().apply(pd.DataFrame({"x": [-1.0]}), {"columns": ["x"], "func": lab["log"]})
+    assert out["x_log"].isna().all()
+
+
+def test_normalize_methods():
+    d = pd.DataFrame({"a": [1.0, 2, 3]})
+    cls = ops.get("normalize")
+    out = cls().apply(d, {"columns": ["a"], "method": "0〜1化 (x-最小)/(最大-最小)"})
+    assert list(out["a_norm"]) == [0, 0.5, 1]
+    out = cls().apply(d, {"columns": ["a"], "method": "標準化 (x-平均)/標準偏差", "ddof": 1})
+    assert np.allclose(out["a_norm"], [-1, 0, 1])
+
+
+def test_merge_asof_time_tolerance_and_resample():
+    t = pd.date_range("2026-01-01 00:00", periods=6, freq="20s")
+    left = pd.DataFrame({"t": t, "v": range(6)})
+    right = pd.DataFrame({"t": t[[0, 3]] + pd.Timedelta("5s"), "w": [10, 20]})
+    out = ops.get("merge_asof")().apply(left, {"on": "t", "tolerance": "30s",
+                                               "direction": "backward"}, right)
+    assert list(out["w"].fillna(-1)) == [-1, 10, -1, -1, 20, -1]
+    out = ops.get("resample")().apply(left, {"on": "t", "rule": "1min", "func": "sum"})
+    assert list(out["v"]) == [3, 12] and "t" in out.columns
+
+
+def test_binary_position_mismatch_message():
+    with pytest.raises(ValueError, match="行の数"):
+        ops.get("add")().apply(DF, {}, DF.head(2))
+
+
+@pytest.mark.parametrize("cls", ops.all_operations(), ids=lambda c: c.key)
+def test_every_node_has_working_example(cls):
+    from csv_plotter.ops.examples import EXAMPLES, example_html, run
+    assert cls.key in EXAMPLES, f"{cls.key} に使用例がありません"
+    ex, out = run(cls.key)
+    assert isinstance(out, pd.DataFrame) and len(out.columns)
+    html = example_html(cls.key)
+    assert "変換後" in html and "実行できません" not in html

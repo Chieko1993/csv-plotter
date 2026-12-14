@@ -37,6 +37,8 @@ class Option:
     group: str = "基本"           # ツリー上のフォルダ名
     help: str = ""
     datetime_ok: bool = False     # numeric_only でも日時の列を候補に入れる（X軸など）
+    #: (別のオプションのキー, 値の一覧)。その値のときだけツリーに表示する（例: 文字列ノード）
+    show_if: tuple = ()
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:

@@ -410,3 +410,40 @@ def test_multi_scatter_colormap_layers_share_range():
     assert len(cols) == 2 and cols[0].get_clim() == cols[1].get_clim()
     assert len(fig.axes) == 2      # カラーバーは1つだけ
 
+
+
+def test_heatmap_corr_and_pivot():
+    rng = np.random.default_rng(0)
+    d = pd.DataFrame({"T": np.repeat([20, 40, 60], 20), "P": np.tile([1, 2], 30),
+                      "a": rng.normal(size=60), "b": rng.normal(size=60)})
+    cls = plots.get("heatmap")
+    ax = render(cls, d, {"mode": "相関行列 (corr)", "cols": ["a", "b", "T"],
+                         "triangle": True}).axes[0]
+    assert len(ax.texts) == 6            # 3×3 の下三角（対角含む）
+    ax = render(cls, d, {"mode": "2つの列で集計 (pivot_table)", "index": "T", "columns": "P",
+                         "values": "a", "aggfunc": "平均 (mean)"}).axes[0]
+    assert len(ax.texts) == 6 and ax.get_ylabel() == "T"
+    with pytest.raises(ValueError, match="書式"):
+        render(cls, d, {"mode": "相関行列 (corr)", "fmt": "zz"})
+
+
+def test_regplot_equation_and_hue():
+    from csv_plotter.plots.regplot import equation, poly_fit
+    x = np.arange(50.0)
+    coef, r2 = poly_fit(x, 2 * x + 1, 1)
+    assert abs(r2 - 1) < 1e-9 and equation(coef).startswith("y = 2x + 1")
+    d = pd.DataFrame({"x": np.r_[x, x], "y": np.r_[2 * x, -x], "g": ["A"] * 50 + ["B"] * 50})
+    ax = render(plots.get("regplot"), d, {"x": "x", "y": "y", "hue": "g", "order": 2,
+                                          "ci": "なし"}).axes[0]
+    assert sum("R²" in t.get_text() for t in ax.texts) == 2
+
+
+def test_bar_estimators_and_count():
+    d = pd.DataFrame({"c": ["b", "a", "b", "c", "a", "b"], "v": [1, 2, 3, 4, 5, 6.0]})
+    cls = plots.get("bar")
+    ax = render(cls, d, {"x": "c", "ys": ["v"], "estimator": "合計 (sum)",
+                         "order": "値の大きい順", "labels": True}).axes[0]
+    assert [t.get_text() for t in ax.get_xticklabels()] == ["b", "a", "c"]
+    assert [p.get_height() for p in ax.patches] == [10, 7, 4]
+    ax = render(cls, d, {"x": "c", "estimator": "件数 (countplot)", "order": "名前の順"}).axes[0]
+    assert [p.get_height() for p in ax.patches] == [2, 3, 1]

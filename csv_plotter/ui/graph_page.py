@@ -135,8 +135,13 @@ class GraphPage(QWidget):
             except Exception:  # noqa: BLE001
                 old = {}
             kinds = {o.key: o.kind for o in options}
+            numeric = {o.key: o.numeric_only for o in options}
+            prev_numeric = getattr(self, "_numeric_meta", {})
             for k, v in old.items():
                 if k not in kinds or k == "max_points":   # 最大点数はグラフごとの初期値を使う
+                    continue
+                # 同じ名前でも意味の違う列 (散布図の X 軸と、箱ひげ・棒の「グループ」) は引き継がない
+                if kinds[k] in COLUMN_KINDS and k in prev_numeric and prev_numeric[k] != numeric[k]:
                     continue
                 if kinds[k] in COLUMN_KINDS:   # 列はその列がまだあるときだけ
                     if isinstance(v, list):
@@ -153,6 +158,7 @@ class GraphPage(QWidget):
                 values["x"] = dts[0]          # 日時の列があればトレンドの X は時刻に
         self.options.build(options, cols, nums, values=values or None,
                            datetime_columns=dts, preferred_columns=pref)
+        self._numeric_meta = {o.key: o.numeric_only for o in options}
         self._last_opts = None
         self.update_estimate()
 
