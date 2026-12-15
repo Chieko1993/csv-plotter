@@ -659,3 +659,26 @@ def test_autosave_and_restore(win, csv, monkeypatch):
                         lambda self: next(b for b in self.buttons() if b.text() == "最初から"))
     assert w3.offer_restore() is False and not w3.state.graph.nodes
     w2.close(); w3.close()
+
+
+def test_auto_switch_shows_popup(win, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    p = tmp_path / "t.csv"
+    rows = "\n".join(f"2026-12-01 09:{i // 60:02d}:{i % 60:02d},{i},{i * 2}" for i in range(300))
+    p.write_text("time,a,b\n" + rows + "\n", encoding="utf-8")
+    src = win.load(str(p))
+    np_ = win.node_page
+    np_.scene.select(src)
+    td = np_.add_node("to_datetime")
+    np_.apply()
+    shown = []
+    monkeypatch.setattr(QMessageBox, "information",
+                        staticmethod(lambda _p, title, text, *a, **k: shown.append((title, text))))
+    gp = win.graph_page
+    win.tabs.setCurrentWidget(gp)
+    gp.kind.setCurrentIndex(gp.kind.findData("scatter"))
+    gp.combo.set_id(td)
+    gp._load_source()
+    gp.rebuild_options(keep=True, override={"x": "a", "y": "b", "hue": "time"})
+    gp.draw()
+    assert shown and "カラーマップ" in shown[0][1]

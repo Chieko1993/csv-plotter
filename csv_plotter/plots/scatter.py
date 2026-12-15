@@ -48,8 +48,11 @@ class ScatterPlot(PlotType):
             # 色を連続的に変える（カラーマップ）に切り替える
             cmc = hue
             opts = {**opts, "cmap_col": hue, "hue": None}
-            self.notes.append(f"「{hue}」は日時なので、色分けではなく「色を連続的に変える列」"
-                              "（カラーマップ）で描きました")
+            self.alert(f"「{hue}」は日時の列なので、色分け（色で分ける列）ではなく"
+                       "「色を連続的に変える列」（カラーマップ）に切り替えて描きました。\n"
+                       f"日時のまま色分けすると、時刻の数（{df[hue].nunique():,} 個）だけ凡例が並び、"
+                       "描画が止まったりアプリが落ちたりするためです。\n"
+                       "時刻ごとに区切って色分けしたいときは、ノードで「午前/午後」などの列を作ってください。")
         if not cmc:
             self.group_check(df, hue, "色分け")
             self.group_check(df, style, "マーカー形の分け方", 12)

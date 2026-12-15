@@ -353,6 +353,13 @@ class PlotType:
 
     def __init__(self) -> None:
         self.notes = []
+        #: notes のうち、ポップアップでも知らせるもの（自動で描き方を変えたときなど）
+        self.alerts: list[str] = []
+
+    def alert(self, msg: str) -> None:
+        """描き方を自動で変えたときの知らせ。画面の注記に加えて、ポップアップでも出す。"""
+        self.notes.append(msg)
+        self.alerts.append(msg)
 
     @staticmethod
     def is_continuous(df: pd.DataFrame, col: str | None, max_levels: int = MAX_GROUPS) -> bool:
