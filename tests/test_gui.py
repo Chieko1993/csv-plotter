@@ -610,3 +610,24 @@ def test_date_options_shown_for_datetime_column(win, tmp_path):
     assert not gp.options.is_shown("date_format")
     gp.rebuild_options(keep=True, override={"x": "time"})
     assert gp.options.is_shown("date_format")
+
+
+def test_node_hit_area_is_only_the_visible_box(win, csv):
+    """右隣のノードや箱の右の空白をクリックしても、左のノードが選ばれないこと。"""
+    from PySide6.QtCore import QPointF
+    from csv_plotter.ui.node_editor import NodeItem
+    src = win.load(csv)
+    sc = win.node_page.scene
+    sc.select(src)
+    b = win.node_page.add_node("head")          # src の右隣に置かれる
+    win.state.graph.nodes[src].name = "とても長い名前のノード"
+    sc.items_by_id[src].refresh()
+    a_item, b_item = sc.items_by_id[src], sc.items_by_id[b]
+    a_item.setZValue(5)                          # 左のノードが上に重なっていても
+    inside_b = b_item.mapToScene(QPointF(30, 40))
+    hits = [i for i in sc.items(inside_b) if isinstance(i, NodeItem)]
+    assert hits == [b_item]
+    blank = a_item.mapToScene(QPointF(a_item.w + 20, 40))   # 箱の右の空白
+    assert not [i for i in sc.items(blank) if isinstance(i, NodeItem)
+                and i.nid == src and i.contains(i.mapFromScene(blank))]
+    assert a_item.contains(QPointF(10, -5))       # 上の名前の文字はクリックできる

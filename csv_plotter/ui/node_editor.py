@@ -154,6 +154,22 @@ class NodeItem(QGraphicsObject):
     def boundingRect(self):
         return QRectF(-2, -2 - self.NAME_H, max(self.w, 2 * W) + 4, self.h + 4 + self.NAME_H)
 
+    def shape(self):
+        """クリックの当たり判定は、見えている箱（と上の名前の文字）だけにする。
+
+        boundingRect は名前の文字を描くために箱の右へ大きくはみ出している。
+        shape を決めないと Qt は boundingRect 全体を当たり判定に使うので、
+        箱の右の何もない所や、右隣のノードの上をクリックしても、このノードが選ばれてしまっていた。
+        """
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(-1, -1, self.w + 2, self.h + 2), 6, 6)
+        n = self._scene.graph.nodes.get(self.nid)
+        if n is not None and n.name:
+            nf = self.fonts()[0]
+            tw = min(QFontMetrics(nf).horizontalAdvance(n.name) + 6, max(self.w, 2 * W) - 4)
+            path.addRect(QRectF(0, -self.NAME_H, tw, self.NAME_H))
+        return path
+
     @staticmethod
     def title_text(n) -> str:
         return f"{n.key}  #{n.id}" + ("" if n.enabled else "  (無効)")
