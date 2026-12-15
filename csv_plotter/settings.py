@@ -26,6 +26,10 @@ DEFAULTS: dict[str, Any] = {
     "bookmarks": [],
     # 描画時間の見積もりを実測で補正する係数（自動で更新）
     "speed_factor": 1.0,
+    # 自由記述 (expression) のノードを動かすか。オフにすると式は動かない（人から受け取った流れを安全に見る）
+    "allow_expression": True,
+    # CSV 書き出しで = + - @ で始まる文字に ' を付け、Excel で数式として動かないようにする
+    "csv_formula_guard": True,
 }
 
 

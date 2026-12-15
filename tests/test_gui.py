@@ -77,9 +77,9 @@ def test_node_flow_query_builder_and_plot(win, csv):
     for i in range(gp.kind.count()):
         gp.kind.setCurrentIndex(i)
         gp.update_estimate()
-        assert "見積もり" in gp.est.text()
+        assert gp._last_est is not None and gp._last_est.seconds < 1
+        assert gp.est.text() == ""          # 1秒未満なら見積もりは出さない
         gp.draw()
-    assert "実測" in gp.est.text()
 
 
 def test_flow_save_and_load(win, csv, tmp_path):
@@ -515,3 +515,98 @@ def test_example_window_opens(win):
         html = np_._example_dlg.browser.toPlainText()
         assert "変換後" in html, cls.key
     np_._example_dlg.close()
+
+
+def test_csv_formula_guard_and_expression_switch(win, tmp_path):
+    import pandas as pd
+    from csv_plotter.ui.main_window import guard_formulas
+    d = pd.DataFrame({"s": ["=1+1", "-1.5", "@x", "ok", None], "v": [-1, 2, 3, 4, 5]})
+    g = guard_formulas(d)
+    assert list(g["s"][:4]) == ["'=1+1", "-1.5", "'@x", "ok"] and list(g["v"]) == list(d["v"])
+    from csv_plotter import ops
+    from csv_plotter.settings import settings
+    settings["allow_expression"] = False
+    try:
+        with pytest.raises(ValueError, match="設定"):
+            ops.get("expression")().apply(d, {"expr": "df"})
+    finally:
+        settings["allow_expression"] = True
+    out = ops.get("expression")().apply(d, {"expr": "df.assign(n=len(df), t=type(df).__name__)"})
+    assert out["t"][0] == "DataFrame"
+
+
+def test_graph_settings_remembered_per_node(win, csv):
+    src = win.load(csv)
+    np_ = win.node_page
+    np_.scene.select(src)
+    h = np_.add_node("head")
+    np_.apply()
+    win.tabs.setCurrentWidget(win.graph_page)
+    gp = win.graph_page
+    gp.combo.set_id(src)
+    gp._load_source()
+    gp.kind.setCurrentIndex(gp.kind.findData("hist"))
+    gp.rebuild_options(keep=True, override={"title": "元データ"})
+    gp.draw()
+    gp.combo.set_id(h)
+    gp._load_source()
+    gp.kind.setCurrentIndex(gp.kind.findData("scatter"))
+    gp.rebuild_options(keep=True, override={"title": "先頭"})
+    gp.combo.set_id(src)        # 前のノードに戻すと、そのときの設定に戻る
+    gp._load_source()
+    assert gp.kind.currentData() == "hist"
+    assert gp.options.values()["title"] == "元データ"
+    gp.combo.set_id(h)
+    gp._load_source()
+    assert gp.kind.currentData() == "scatter"
+    assert gp.options.values()["title"] == "先頭"
+
+
+def test_gui_reductions(win, csv):
+    src = win.load(csv)
+    np_ = win.node_page
+    # よく使う操作が先頭にあり、ほかの分類は閉じている
+    from csv_plotter.ui.node_page import FAVORITES_LABEL
+    pal = np_.palette
+    tops = [pal.topLevelItem(i) for i in range(pal.topLevelItemCount())]
+    assert tops[1].text(0) == FAVORITES_LABEL and tops[1].isExpanded()
+    assert not any(t.isExpanded() for t in tops[2:])
+    # 右クリックメニューに CSV 書き出しが入っている
+    np_.scene.select(src)
+    m = np_._context_menu(np_.view.viewport().rect().center())
+    texts = [a.text() for a in m.actions()]
+    assert any("CSV に書き出す" in t for t in texts) and any("元に戻す" in t for t in texts)
+    m.close()
+    # グラフ: 日時の表示は日時の列を選んだときだけ、閉じたグループは作り直しても閉じたまま
+    win.tabs.setCurrentWidget(win.graph_page)
+    gp = win.graph_page
+    gp.combo.set_id(src)
+    gp._load_source()
+    assert not gp.options.is_shown("date_format")      # csv フィクスチャに日時の列はない
+    tops = {gp.options.topLevelItem(i).text(0): gp.options.topLevelItem(i)
+            for i in range(gp.options.topLevelItemCount())}
+    assert tops["基本"].isExpanded() and not tops["体裁"].isExpanded()
+    tops["体裁"].setExpanded(True)
+    gp.rebuild_options(keep=True)
+    tops = {gp.options.topLevelItem(i).text(0): gp.options.topLevelItem(i)
+            for i in range(gp.options.topLevelItemCount())}
+    assert tops["体裁"].isExpanded()
+
+
+def test_date_options_shown_for_datetime_column(win, tmp_path):
+    p = tmp_path / "t.csv"
+    p.write_text("time,v\n2026-12-01 09:00,1\n2026-12-01 10:00,2\n", encoding="utf-8")
+    src = win.load(str(p))
+    np_ = win.node_page
+    np_.scene.select(src)
+    td = np_.add_node("to_datetime")
+    np_.apply()
+    gp = win.graph_page
+    win.tabs.setCurrentWidget(gp)
+    gp.kind.setCurrentIndex(gp.kind.findData("line"))
+    gp.combo.set_id(td)
+    gp._load_source()
+    gp.rebuild_options(keep=True, override={"x": "v"})
+    assert not gp.options.is_shown("date_format")
+    gp.rebuild_options(keep=True, override={"x": "time"})
+    assert gp.options.is_shown("date_format")

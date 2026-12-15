@@ -162,11 +162,11 @@ AXIS_OPTIONS: tuple[Option, ...] = (
     Option("ymin", "Y最小 (空=自動)", "text", default="", group="軸"),
     Option("ymax", "Y最大 (空=自動)", "text", default="", group="軸"),
     Option("date_format", "日時の軸の表示", "choice", default="自動",
-           choices=list(DATE_FORMATS), group="軸",
+           choices=list(DATE_FORMATS), group="軸", show_if=("@datetime", ()),
            help="X軸（またはY軸）が日時の列のときの目盛りの書き方。"
                 "自動 = 日付と時刻（時刻がすべて 0:00 なら日付だけ、2時間以内で秒があれば秒まで）"),
     Option("date_format_custom", "日時の書式を直接指定 (空=上の選択)", "text", default="",
-           group="軸", help="例: %Y/%m/%d → 2026/12/01、%m/%d %H:%M → 12/01 09:30、"
+           group="軸", show_if=("@datetime", ()), help="例: %Y/%m/%d → 2026/12/01、%m/%d %H:%M → 12/01 09:30、"
                             "%H:%M:%S → 09:30:15"),
     Option("xticks", "X: 目盛り（数値）の数 (0=自動)", "int", default=0, minimum=0, maximum=100,
            group="目盛り・グリッド線",

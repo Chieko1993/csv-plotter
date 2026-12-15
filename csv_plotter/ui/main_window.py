@@ -73,6 +73,17 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         act("終了", self.close, QKeySequence.Quit)
 
+        # 編集（ノード図のキー操作と同じ。キーはノード図にフォーカスがあるときに効く）
+        m = self.menuBar().addMenu("編集(&E)")
+        np_ = self.node_page
+        act("元に戻す\tCtrl+Z", np_.undo)
+        act("やり直す\tCtrl+Y", np_.redo)
+        m.addSeparator()
+        act("ノードをコピー\tCtrl+C", np_.copy_nodes)
+        act("ノードを貼り付け\tCtrl+V", np_.paste_nodes)
+        act("ノードを複製\tCtrl+D", np_.duplicate)
+        act("選んだノードを削除\tDelete", lambda: np_.scene.delete_selected())
+
         m = self.menuBar().addMenu("ヘルプ(&H)")
         act("エラーレポートを作成...", self.make_report)
         act("エラーレポートのフォルダを開く", self.open_report_dir)
@@ -263,6 +274,9 @@ class MainWindow(QMainWindow):
         idx = df.index
         plain = isinstance(idx, pd.RangeIndex) and idx.start == 0 and idx.step == 1 \
             and idx.name is None
+        from csv_plotter.settings import settings
+        if settings["csv_formula_guard"]:
+            df = guard_formulas(df)
         try:
             df.to_csv(path, index=not plain, encoding=encoding)
         except OSError as e:
@@ -273,3 +287,22 @@ class MainWindow(QMainWindow):
         crash.breadcrumb(f"CSV 書き出し: {len(df):,} 行 × {len(df.columns)} 列")
         self.statusBar().showMessage(f"CSV に書き出しました: {path}（{len(df):,} 行）", 10000)
         return path
+
+
+FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def guard_formulas(df: pd.DataFrame) -> pd.DataFrame:
+    """文字の列で = + - @ で始まる値の前に ' を付ける（Excel で開いたとき数式として動かないように）。
+    数値の列や、-1.5 のような数に読める文字はそのまま。"""
+    out = None
+    for c in df.columns:
+        s = df[c]
+        if not (pd.api.types.is_object_dtype(s) or pd.api.types.is_string_dtype(s)):
+            continue
+        txt = s.astype("string")
+        hit = txt.str.startswith(FORMULA_START, na=False) & pd.to_numeric(txt, errors="coerce").isna()
+        if hit.any():
+            out = df.copy() if out is None else out
+            out[c] = s.where(~hit, "'" + txt)
+    return df if out is None else out

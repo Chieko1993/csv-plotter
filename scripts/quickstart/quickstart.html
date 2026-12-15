@@ -28,7 +28,7 @@ table.t { border-collapse: collapse; font-size: 10pt; } table.t td, table.t th {
 <li>使うデータ：zip に入っている <code>sample_timeseries.csv</code>（架空のデータ）<br>
 2台の装置 A・B を 10 秒ごとに 2 時間測った想定です。温度に空欄と飛び値が1つ入っています。</li>
 <li>インストール・管理者権限は不要です。<code>CSVPlotter.bat</code> をダブルクリックで起動します。</li>
-<li>ボタンや設定の名前は pandas の名前と同じです。各ノードの「使用例」と「pandas ヘルプ」で詳しく見られます。</li>
+<li>ボタンや設定の名前は pandas の名前と同じです。各ノードの「使用例・ヘルプ」で、例と pandas の公式ヘルプへのリンクが見られます。</li>
 </ul>
 <div class="page">1</div>
 </section>
@@ -68,7 +68,7 @@ table.t { border-collapse: collapse; font-size: 10pt; } table.t td, table.t th {
 <li>ノードを選んだ状態で追加すると、自動でそのノードの後ろにつながります</li>
 <li>右側で設定を変えると自動で計算され、下に結果の表（先頭の行 / 統計量）が出ます</li>
 <li>名前を付けると、グラフの「描くデータ」で見つけやすくなります</li>
-<li>Ctrl+Z で元に戻す、Ctrl+C / Ctrl+V でコピー、「pandas コードをコピー」で同じ処理の Python コードも取れます</li>
+<li>右クリックで 元に戻す・コピー・削除・CSV 書き出し（Ctrl+Z / Ctrl+C / Ctrl+V も使えます）、「pandas コードをコピー」で同じ処理の Python コードも取れます</li>
 </ul>
 </div><div class="pic"><img src="02_nodes.png"></div></div>
 <div class="page">4</div>
@@ -83,7 +83,7 @@ table.t { border-collapse: collapse; font-size: 10pt; } table.t td, table.t th {
 <li>名前に「装置A」と入れる</li>
 <li>同じように <code>read_csv</code> から「装置B」の query も作る</li>
 </ol>
-<div class="tip">使い方に迷ったら、ノードを選んで右上の「使用例」。どんな時に使うか・設定例・変換前 → 変換後の表が出ます。</div>
+<div class="tip">使い方に迷ったら、ノードを選んで右上の「使用例・ヘルプ」。どんな時に使うか・設定例・変換前 → 変換後の表が出ます。</div>
 </div><div class="pic"><img src="03_query.png"></div></div>
 <div class="page">5</div>
 </section>
@@ -144,7 +144,7 @@ table.t { border-collapse: collapse; font-size: 10pt; } table.t td, table.t th {
 <ul>
 <li><b>グラフの保存</b>：「保存 (PNG/PDF)...」。dpi や大きさは「保存」の設定で変えられます</li>
 <li><b>処理の流れの保存</b>：「ファイル → ノードの流れを保存」。次回は同じ流れに別の CSV を読ませるだけで同じ処理ができます</li>
-<li><b>結果を CSV に</b>：ノードを選んで「CSV に書き出す...」</li>
+<li><b>結果を CSV に</b>：ノードを右クリック →「このノードの結果を CSV に書き出す...」</li>
 <li><b>動かない・固まった</b>：「ヘルプ → エラーレポートを作成」。ユーザー名は ~ に置き換えて保存されます</li>
 <li><b>人から受け取った流れ (.json)</b>：自由記述 (expression) の式が入っていると、開く前に確認が出ます。信頼できるファイルだけ開いてください</li>
 </ul>

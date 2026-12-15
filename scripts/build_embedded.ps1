@@ -62,10 +62,13 @@ Get-ChildItem "$ps\plugins" -Directory |
     Remove-Item -Recurse -Force
 #  - Pillow の AVIF 対応（PNG/PDF 保存には不要）
 Remove-Item -Force "$dest\python\Lib\site-packages\PIL\_avif*" -ErrorAction SilentlyContinue
+#  - Pillow の WebP と色管理（ICC）（PNG/PDF 保存には不要）
+Remove-Item -Force "$dest\python\Lib\site-packages\PIL\_webp*", "$dest\python\Lib\site-packages\PIL\_imagingcms*" -ErrorAction SilentlyContinue
 # matplotlib の使わないデータ（サンプルデータ・明朝体 DejaVu Serif・TeX 風の cm フォント）
 $mpl = "$dest\python\Lib\site-packages\matplotlib\mpl-data"
 Remove-Item -Recurse -Force "$mpl\sample_data" -ErrorAction SilentlyContinue
-Get-ChildItem "$mpl\fonts\ttf" -Include "DejaVuSerif*","DejaVuSansDisplay.ttf","cm*.ttf" -Recurse |
+# STIX（数式用の明朝体）も外す。数式の記号は DejaVu Sans で描く（起動確認で対数軸と数式を描いて確かめる）
+Get-ChildItem "$mpl\fonts\ttf" -Include "DejaVuSerif*","DejaVuSansDisplay.ttf","cm*.ttf","STIX*" -Recurse |
     Remove-Item -Force
 #  - 埋め込み版 Python の SSL・SQLite（アプリは通信も DB も使わない）
 foreach ($f in "libcrypto-3.dll", "libssl-3.dll", "_ssl.pyd", "_hashlib.pyd", "sqlite3.dll", "_sqlite3.pyd") {

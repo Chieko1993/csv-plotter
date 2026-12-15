@@ -70,7 +70,10 @@ jobs:
           - **$env:ZIP**: 署名済みの公式 Python を同梱。展開して CSVPlotter.bat をダブルクリック
             （自作の exe は入っていません。exe 版は SmartScreen に止められるため配布をやめました）
           "@
-          gh release create latest-build $env:ZIP --prerelease --target $env:GITHUB_SHA --title "最新ビルド (main)" --notes $notes
+          $sha = (Get-FileHash $env:ZIP -Algorithm SHA256).Hash
+          "$sha  $env:ZIP" | Out-File -Encoding ascii "$env:ZIP.sha256.txt"
+          $notes += "`n`nSHA256: $sha`n（確かめ方: PowerShell で Get-FileHash .\$env:ZIP ）"
+          gh release create latest-build $env:ZIP "$env:ZIP.sha256.txt" --prerelease --target $env:GITHUB_SHA --title "最新ビルド (main)" --notes $notes
 
       - name: Release (tag only)
         if: startsWith(github.ref, 'refs/tags/v')

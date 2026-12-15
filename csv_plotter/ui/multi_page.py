@@ -60,6 +60,12 @@ class MultiGraphPage(QWidget):
             h.setSectionResizeMode(c, QHeaderView.Interactive)
             self.table.setColumnWidth(c, w)
         lv.addWidget(self.table, 2)
+        # 色・マーカー・線・太さは普段は隠しておく（チェックか、行のダブルクリックで出す）
+        self.details = QCheckBox("色・マーカー・線の列も表示（行のダブルクリックでも開きます）")
+        self.details.toggled.connect(self._show_details)
+        lv.addWidget(self.details)
+        self.table.cellDoubleClicked.connect(lambda *_: self.details.setChecked(True))
+        self._show_details(False)
         btns = QHBoxLayout()
         for text, slot, tip in (("+ レイヤー", self.add_layer, "レイヤーを追加"),
                                 ("複製", self.duplicate_layer, "選んだレイヤーを複製"),
@@ -100,6 +106,12 @@ class MultiGraphPage(QWidget):
 
         state.graph_changed.connect(self._graph_changed)
         self._build_options()
+
+    DETAIL_COLS = (C_COLOR, C_CMAP, C_MARK, C_LS, C_W)
+
+    def _show_details(self, on: bool) -> None:
+        for c in self.DETAIL_COLS:
+            self.table.setColumnHidden(c, not on)
 
     # ---------- 保存（ノードの流れの json に一緒に入れる） ----------
     def kind_key(self) -> str:

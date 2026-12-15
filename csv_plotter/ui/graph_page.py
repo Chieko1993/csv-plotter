@@ -46,6 +46,9 @@ class GraphPage(QWidget):
         self.main_figure = self.figure     # 散布図などはこの Figure を使い回す
         self.canvas = self.nav = self.scroll = None
         self._last_est = None
+        # ノードごとのグラフ設定（作業中だけ覚える。ファイルには保存しない）
+        self._memory: dict[str, tuple[str, dict]] = {}
+        self._cur_nid = None
 
         lay = QHBoxLayout(self)
         split = QSplitter(Qt.Horizontal)
@@ -64,6 +67,8 @@ class GraphPage(QWidget):
         self.kind.currentIndexChanged.connect(lambda *_: self.rebuild_options(keep=True))
         lv.addWidget(self.kind)
         self.options = OptionsTree()
+        # よく使うグループだけ最初に開く（ほかはクリックで開く。開け閉めは覚えておく）
+        self.options.open_groups = {"基本", "重ね描き (条件)", "2つの列で集計"}
         self.options.itemChanged.connect(lambda *_: self._schedule_estimate())
         lv.addWidget(self.options, 1)
         self.est = QLabel("")
@@ -109,8 +114,29 @@ class GraphPage(QWidget):
         super().showEvent(e)
         self._load_source()
 
+    def remember(self):
+        """今のノードのグラフ設定（種類とオプション）を覚えておく。"""
+        if self._cur_nid is None or not self.options.topLevelItemCount():
+            return
+        try:
+            self._memory[self._cur_nid] = (self.kind.currentData(), dict(self.options.values()))
+        except Exception:  # noqa: BLE001
+            pass
+
     def _load_source(self):
-        df, err = self.state.evaluate(self.combo.current_id())
+        nid = self.combo.current_id()
+        if nid != self._cur_nid:
+            self.remember()
+            self._cur_nid = nid
+            saved = self._memory.get(nid)
+            if saved is not None:
+                df, err = self.state.evaluate(nid)
+                self.df = df
+                if err:
+                    self.est.setText(f"⚠ {err}")
+                self._restore(*saved)
+                return
+        df, err = self.state.evaluate(nid)
         changed_cols = (df is None) != (self.df is None) or (
             df is not None and self.df is not None and list(df.columns) != list(self.df.columns))
         self.df = df
@@ -162,6 +188,28 @@ class GraphPage(QWidget):
         self._last_opts = None
         self.update_estimate()
 
+    def _restore(self, kind: str, values: dict):
+        """覚えておいた設定に戻す。今のデータにない列は外す。"""
+        i = self.kind.findData(kind)
+        if i >= 0:
+            self.kind.blockSignals(True)
+            self.kind.setCurrentIndex(i)
+            self.kind.blockSignals(False)
+        cols = [str(c) for c in self.df.columns] if self.df is not None else []
+        kinds = {o.key: o.kind for o in self.plot_type().all_options()}
+        vals = {}
+        for k, v in values.items():
+            if kinds.get(k) in COLUMN_KINDS:
+                if isinstance(v, list):
+                    v = [c for c in v if c in cols]
+                    if not v:
+                        continue
+                elif v is not None and v not in cols:
+                    continue
+            vals[k] = v
+        self.options.clear()
+        self.rebuild_options(override=vals)
+
     def apply_settings(self):
         """設定ページで保存した初期値（配色・最大点数・dpi）を、開いているグラフにも反映する。"""
         o = {"palette": settings["palette"], "dpi": int(settings["dpi"])}
@@ -197,7 +245,8 @@ class GraphPage(QWidget):
         self._last_est = e
         warn = "\n⚠ 重い見込みです。「描画する最大点数」を減らすか、ノードで絞り込むと速くなります。" \
             if e.heavy else ""
-        self.est.setText(e.text() + warn)
+        # すぐ描けるときは何も出さない（1秒を超えそうなときだけ表示）
+        self.est.setText(e.text() + warn if e.seconds >= 1 else "")
         self.est.setStyleSheet("color: #b45f06;" if e.heavy else "")
 
     # ---------- 描画・保存 ----------
@@ -217,6 +266,7 @@ class GraphPage(QWidget):
         if self.df is None:
             QMessageBox.information(self, "CSV Plotter", "描くデータを選んでください")
             return
+        self.remember()
         cls = self.plot_type()
         opts = self.options.values()
         est = estimate(cls, self.df, opts, 1.0)
@@ -255,8 +305,9 @@ class GraphPage(QWidget):
                                                        est.seconds, actual)
         settings.save()
         self.update_estimate()
-        self.est.setText(self.est.text() + f"\n前回の実測: {actual:.1f} 秒"
-                         + "".join(f"\n⚠ {n}" for n in notes))
+        extra = (f"前回の実測: {actual:.1f} 秒" if actual >= 1 else "") + \
+            "".join(f"\n⚠ {n}" for n in notes)
+        self.est.setText("\n".join(t for t in (self.est.text(), extra.strip("\n")) if t))
         if notes:
             self.est.setStyleSheet("color: #b45f06;")
 
