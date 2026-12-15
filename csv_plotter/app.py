@@ -93,7 +93,8 @@ def main(argv: list[str] | None = None) -> int:
     if os.environ.get("CSV_PLOTTER_SMOKE"):
         return smoke_test(win)
     from csv_plotter import crash
-    if crash.previous_run_was_unclean():
+    restored = win.offer_restore()       # 前回の作業（一時ファイル）から続けるか聞く
+    if crash.previous_run_was_unclean() and not restored:
         win.statusBar().showMessage(
             "前回は正常に終了しませんでした。ヘルプ → エラーレポートを作成 で記録をまとめられます",
             30000)

@@ -478,3 +478,38 @@ def test_hexbin_counts_and_value_color(df):
     fig = render(plots.get("hexbin"), df, {"x": "温度", "y": "圧力", "C": "圧力",
                                            "reduce": "max", "bins": "点の数 (対数)"})
     assert "圧力 の max" in fig.axes[1].get_ylabel()
+
+
+def test_scatter_hue_datetime_uses_colormap_not_huge_legend():
+    """日時の列で色分けすると、凡例が 4,000 項目になって Windows で落ちていた。"""
+    n = 4193
+    d = pd.DataFrame({"a": np.random.rand(n), "b": np.random.rand(n),
+                      "t": pd.date_range("2026-11-08 02:00", periods=n, freq="1s")})
+    fig = render(plots.get("scatter"), d, {"x": "a", "y": "b", "hue": "t"})
+    assert fig.axes[0].get_legend() is None
+    assert any("カラーマップ" in m for m in fig._notes)
+    assert len(fig.axes) == 2          # カラーバー
+
+
+def test_too_many_groups_is_a_clear_error():
+    n = 500
+    d = pd.DataFrame({"a": np.arange(n), "b": np.arange(n), "s": [f"id{i}" for i in range(n)]})
+    with pytest.raises(ValueError, match="多すぎます"):
+        render(plots.get("scatter"), d, {"x": "a", "y": "b", "hue": "s"})
+    with pytest.raises(ValueError, match="多すぎます"):
+        render(plots.get("line"), d, {"x": "a", "ys": ["b"], "hue": "s"})
+    # 連続値の数値はグラデーションなのでそのまま描ける
+    render(plots.get("scatter"), d, {"x": "a", "y": "b", "hue": "b"})
+
+
+def test_render_drops_oversized_legend():
+    from matplotlib.figure import Figure
+    from csv_plotter.render import _limit_legends
+    fig = Figure()
+    ax = fig.add_subplot(111)
+    for i in range(80):
+        ax.plot([0, 1], [i, i], label=str(i))
+    ax.legend()
+    notes = []
+    _limit_legends(fig, notes)
+    assert ax.get_legend() is None and notes

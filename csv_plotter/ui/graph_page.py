@@ -127,6 +127,9 @@ class GraphPage(QWidget):
         nid = self.combo.current_id()
         if nid != self._cur_nid:
             self.remember()
+        w = self.window()
+        if hasattr(w, "autosave"):
+            w.autosave()          # 描画中に落ちても、ここまでのノードの流れは残る
             self._cur_nid = nid
             saved = self._memory.get(nid)
             if saved is not None:
@@ -310,6 +313,9 @@ class GraphPage(QWidget):
         self.est.setText("\n".join(t for t in (self.est.text(), extra.strip("\n")) if t))
         if notes:
             self.est.setStyleSheet("color: #b45f06;")
+        alerts = getattr(fig, "_alerts", [])
+        if alerts:     # 自動で描き方を変えたときは、理由が分かるようにポップアップでも知らせる
+            QMessageBox.information(self, "描き方を自動で変えました", "\n\n".join(alerts))
 
     def save(self):
         nid = self.combo.current_id()

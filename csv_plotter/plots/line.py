@@ -60,6 +60,7 @@ class LinePlot(PlotType):
             raise ValueError("Y軸の列を1つ以上チェックしてください")
         x, hue = opts.get("x"), opts.get("hue")
         df = self.text_axis(df, x, "X軸")
+        self.group_check(df, hue, "色分け")
         df = self.as_category(df, hue).reset_index(names=INDEX)
         pal = self.hue_palette(opts, hue, df)
         if x is None:

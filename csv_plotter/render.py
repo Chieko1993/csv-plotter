@@ -25,15 +25,34 @@ def render(plot_cls: type[PlotType], df: pd.DataFrame, opts: dict[str, Any],
         fig = plot.draw_figure(df, opts)
         apply_fonts(fig, opts)  # 余白の詰め直しは各グラフ側で（凡例の位置を知っているため）
         fig._notes = list(plot.notes)
+        fig._alerts = list(plot.alerts)
         return fig
     fig = figure if figure is not None else Figure(figsize=(7, 5))
     fig.clear()
     ax = fig.add_subplot(111)
     plot.draw(df, opts, ax)
+    _limit_legends(fig, plot.notes, plot.alerts)
     apply_fonts(fig, opts)
     fig.tight_layout()
     fig._notes = list(plot.notes)
+    fig._alerts = list(plot.alerts)
     return fig
+
+
+def _limit_legends(fig: Figure, notes: list[str], alerts: list[str] | None = None) -> None:
+    """凡例の項目が多すぎるときは凡例を消す（何千項目もあると描画が固まり、落ちることがある）。"""
+    from csv_plotter.plots.base import MAX_LEGEND
+    for ax in fig.axes:
+        leg = ax.get_legend()
+        if leg is not None and len(leg.get_texts()) > MAX_LEGEND:
+            n = len(leg.get_texts())
+            leg.remove()
+            msg = (f"凡例が {n:,} 項目になったので、凡例は表示していません。\n"
+                   "項目が多すぎる凡例は描画が止まったり、アプリが落ちたりする原因になるためです。\n"
+                   "色分けの列に、種類の少ない列を選ぶと凡例が出ます。")
+            notes.append(msg)
+            if alerts is not None:
+                alerts.append(msg)
 
 
 def save_figure(fig: Figure, path: str | Path, dpi: int = 200,

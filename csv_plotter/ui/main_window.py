@@ -1,6 +1,8 @@
 """メイン画面: 1 データ / 2 ノード / 3 グラフ / 4 設定 の4ページ構成。"""
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -48,6 +50,12 @@ class MainWindow(QMainWindow):
         self._build_menu()
         self.state.graph_changed.connect(self._mark_dirty)
         self._loading = False
+        # 落ちたときのために、ノードの流れを数秒ごとに一時ファイルへ残す（直近の1つだけ）
+        from PySide6.QtCore import QTimer
+        self._autosaved = ""
+        self._autosave_timer = QTimer(self, interval=3000)
+        self._autosave_timer.timeout.connect(self.autosave)
+        self._autosave_timer.start()
         self.statusBar().showMessage("ファイル → CSV を開く から始めてください")
 
     def _build_menu(self):
@@ -165,6 +173,72 @@ class MainWindow(QMainWindow):
                 "うまく読めなかったようです。右の「読み取り形式」で区切り文字・文字コード・"
                 "列名の行などを変えて「この形式で読み直す」を押してください", 30000)
         return nid
+
+    # ---------- 自動の一時保存（落ちたとき用） ----------
+    @staticmethod
+    def autosave_path() -> Path:
+        from csv_plotter.settings import config_path
+        return config_path().with_name("autosave.json")
+
+    def autosave(self) -> bool:
+        """ノードの流れを一時ファイルに書く（変わっていなければ何もしない）。"""
+        if self._loading or not self.state.graph.nodes:
+            return False
+        try:
+            self.multi_page.store()
+            data = self.state.graph.to_dict()
+            import datetime
+            text = json.dumps(data, ensure_ascii=False, default=str)
+            if text == self._autosaved:
+                return False
+            p = self.autosave_path()
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_suffix(".tmp")
+            body = json.dumps({"saved_at": datetime.datetime.now().isoformat(timespec="seconds"),
+                               "flow": data}, ensure_ascii=False, default=str)
+            tmp.write_text(body, encoding="utf-8")
+            os.replace(tmp, p)       # 書いている途中で落ちても、前の一時ファイルは壊れない
+            self._autosaved = text
+            return True
+        except Exception:  # noqa: BLE001  一時保存の失敗で作業を止めない
+            return False
+
+    def offer_restore(self) -> bool:
+        """起動時: 前回の作業（一時ファイル）があれば、続きから読み込むか最初からにするか聞く。"""
+        p = self.autosave_path()
+        try:
+            saved = json.loads(p.read_text(encoding="utf-8"))
+            g = Graph.from_dict(saved["flow"])
+        except Exception:  # noqa: BLE001  無い・壊れている → 最初から
+            return False
+        if not g.nodes:
+            return False
+        from csv_plotter import crash
+        when = str(saved.get("saved_at", "")).replace("T", " ")
+        head = ("前回は正常に終了しませんでした。\n" if crash.previous_run_was_unclean() else "")
+        box = QMessageBox(self)
+        box.setWindowTitle("前回の作業")
+        box.setText(f"{head}前回のノードの流れ（ノード {len(g.nodes)} 個、{when} の時点）が残っています。\n"
+                    "続きから読み込みますか？")
+        cont = box.addButton("続きから読み込む", QMessageBox.AcceptRole)
+        box.addButton("最初から", QMessageBox.RejectRole)
+        box.setDefaultButton(cont)
+        box.exec()
+        if box.clickedButton() is not cont:
+            return False
+        self.restore_graph(g)
+        self.statusBar().showMessage("前回の作業を読み込みました（CSV は読み直しています）", 15000)
+        return True
+
+    def restore_graph(self, g: Graph) -> None:
+        self._loading = True
+        try:
+            self.state.set_graph(g)
+            self.node_page.reload_graph()
+        finally:
+            self._loading = False
+        self.dirty = True          # まだファイルには保存していない
+        self.tabs.setCurrentWidget(self.node_page)
 
     def _mark_dirty(self):
         if not self._loading and self.state.graph.nodes:
