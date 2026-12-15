@@ -227,8 +227,10 @@ def example_html(key: str) -> str:
     """使用例のダイアログに出す HTML。"""
     from csv_plotter import ops
     cls = ops.get(key)
+    link = (f"<p><a href='{cls.doc_url()}'>pandas の公式ヘルプを開く（英語）</a>"
+            f"<br><span style='color:#777'>名前は pandas と同じなので、引数の意味はそのまま使えます</span></p>")
     if key not in EXAMPLES:
-        return f"<b>{key}</b>: {cls.summary}"
+        return f"<b>{key}</b>: {cls.summary}{link}"
     try:
         ex, out = run(key)
         after = html_table(out)
@@ -244,4 +246,4 @@ def example_html(key: str) -> str:
             f"<p><b>こんな時に</b>： {ex.when}</p>"
             f"<p><b>設定例</b></p><ul>{sets}</ul>"
             f"<p><b>変換前</b></p>{html_table(ex.before)}{other}"
-            f"<p><b>変換後</b></p>{after}{note}")
+            f"<p><b>変換後</b></p>{after}{note}{link}")

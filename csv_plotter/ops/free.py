@@ -8,16 +8,6 @@ from csv_plotter.ops import register
 from csv_plotter.ops.base import Operation
 from csv_plotter.options import Option
 
-import builtins as _b
-
-#: 式の中で使える Python の組み込み関数（ファイル操作や import などの危ないものは入れない）
-SAFE_BUILTINS = {k: getattr(_b, k) for k in (
-    "str", "int", "float", "bool", "complex", "len", "round", "abs", "min", "max", "sum",
-    "range", "list", "dict", "tuple", "set", "frozenset", "sorted", "reversed", "enumerate",
-    "zip", "map", "filter", "any", "all", "isinstance", "slice", "pow", "divmod", "repr",
-    "format", "chr", "ord", "True", "False", "None")}
-
-
 @register
 class Expression(Operation):
     key = "expression"
@@ -27,12 +17,16 @@ class Expression(Operation):
     summary = "df を使った pandas の式を書く。結果が新しい df になります"
     options = (Option("expr", "df =", "text", default="df",
                       help="例: df[df['温度'] > 20].groupby('条件').mean()\n"
-                           "使える名前: df, pd, np と str, int, float, len, round など"),)
+                           "使える名前: df, pd, np と Python の組み込み関数 (str, len, round など全部)"),)
 
     def apply(self, df, opts, *others):
+        from csv_plotter.settings import settings
+        if not settings["allow_expression"]:
+            raise ValueError("自由記述の式は「5 設定」で動かさないようにしてあります")
         self.require(opts, "expr")
-        out = eval(opts["expr"], {"__builtins__": SAFE_BUILTINS},  # noqa: S307
-                   {"df": df, "pd": pd, "np": np})  # noqa: S307
+        # 組み込み関数はすべて使える（式は自分のパソコンで動くので、人から受け取った流れを
+        # 開くときは確認を出している: main_window.open_flow）
+        out = eval(opts["expr"], {"df": df, "pd": pd, "np": np})  # noqa: S307
         if isinstance(out, pd.Series):
             out = out.to_frame()
         if not isinstance(out, pd.DataFrame):

@@ -69,7 +69,10 @@ def common_options(kind: str) -> list[Option]:
     opts.append(Option("palette", "配色 (色が空のレイヤー)", "choice", default="deep",
                        choices=next(o.choices for o in LOOK_OPTIONS if o.key == "palette"),
                        group="体裁"))
-    opts += list(AXIS_OPTIONS) + list(SAVE_OPTIONS)
+    from dataclasses import replace
+    # 複数グラフでは列はレイヤーごとに選ぶので、日時の表示は常に出しておく
+    opts += [replace(o, show_if=()) if o.show_if == ("@datetime", ()) else o
+             for o in AXIS_OPTIONS] + list(SAVE_OPTIONS)
     if kind not in USES_X:
         opts = [o for o in opts if o.key not in ("logx", "xmin", "xmax")]
     if kind == "box":   # 箱ひげの X はレイヤー名なので目盛りの指定はない

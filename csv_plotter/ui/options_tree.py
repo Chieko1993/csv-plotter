@@ -22,6 +22,19 @@ class OptionsTree(QTreeWidget):
         self.setColumnWidth(0, 230)
         self._getters: dict[str, Any] = {}
         self._conds: list[tuple[QTreeWidgetItem, str, set]] = []
+        # open_groups を決めると、そのグループだけ最初に開く（グラフページ用）。
+        # 開け閉めした状態は、作り直しても覚えておく
+        self.open_groups: set[str] | None = None
+        self._expanded: dict[str, bool] = {}
+        self.itemExpanded.connect(lambda it: self._remember_expand(it, True))
+        self.itemCollapsed.connect(lambda it: self._remember_expand(it, False))
+        self._dts: set[str] = set()
+        self.itemChanged.connect(lambda *_: None if getattr(self, "_building", False)
+                                 else self._refresh_visible())
+
+    def _remember_expand(self, item, state: bool):
+        if item.parent() is None and not getattr(self, "_building", False):
+            self._expanded[item.text(0)] = state
 
     def resizeEvent(self, e):
         """狭いときは名前の列を縮めて、値（プルダウンなど）が切れないようにする。"""
@@ -38,6 +51,9 @@ class OptionsTree(QTreeWidget):
         if values:
             options = [replace(o, default=values[o.key]) if o.key in values else o
                        for o in options]
+        self._building = True
+        self._dts = {str(c) for c in datetime_columns}
+        self._col_keys = [o.key for o in options if o.kind in (COLUMN, COLUMNS)]
         self.clear()
         self._getters.clear()
         self._conds = []
@@ -50,7 +66,12 @@ class OptionsTree(QTreeWidget):
                 parent = QTreeWidgetItem(self, [opt.group])
                 parent.setFirstColumnSpanned(True)
                 # 「細かい設定」のグループは最初は閉じておく（ツリーを短く）
-                parent.setExpanded(not opt.group.startswith("細かい"))
+                if opt.group in self._expanded:
+                    parent.setExpanded(self._expanded[opt.group])
+                elif self.open_groups is not None:
+                    parent.setExpanded(opt.group in self.open_groups)
+                else:
+                    parent.setExpanded(not opt.group.startswith("細かい"))
                 groups[opt.group] = parent
             cols = list(numeric_columns if opt.numeric_only else columns)
             if opt.numeric_only and opt.datetime_ok and datetime_columns:
@@ -73,15 +94,28 @@ class OptionsTree(QTreeWidget):
                 self._getters[opt.key] = getter
                 if opt.show_if:
                     self._conds.append((item, opt.show_if[0], set(map(str, opt.show_if[1]))))
-                if isinstance(widget, QComboBox) and opt.kind == CHOICE:
+                if isinstance(widget, QComboBox) and opt.kind in (CHOICE, COLUMN):
                     widget.currentIndexChanged.connect(self._refresh_visible)
         self._refresh_visible()
+        self._building = False
 
     def _refresh_visible(self, *_):
         """show_if の付いたオプションを、選んだ値に合わせて出したり隠したりする。"""
         for item, key, allowed in self._conds:
+            if key == "@datetime":   # 列のどれかに日時の列を選んでいるときだけ
+                item.setHidden(not self._uses_datetime())
+                continue
             g = self._getters.get(key)
             item.setHidden(g is not None and str(g()) not in allowed)
+
+    def _uses_datetime(self) -> bool:
+        for k in getattr(self, "_col_keys", []):
+            g = self._getters.get(k)
+            v = g() if g else None
+            vals = v if isinstance(v, list) else [v]
+            if any(x in self._dts for x in vals if x is not None):
+                return True
+        return False
 
     def _add_columns(self, parent, opt: Option, cols: list[str],
                      checked: set[str] | None = None) -> None:

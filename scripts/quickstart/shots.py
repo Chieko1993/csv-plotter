@@ -54,3 +54,11 @@ mp.kind.setCurrentIndex(mp.kind.findData("line")); app.processEvents()
 mp.layers=[Layer(node=cl,x="日時",y="温度_C",label="装置A",marker="なし"),Layer(node=qb,x="日時",y="温度_C",label="装置B",marker="なし")]
 mp._fill_table(); mp.draw(); shot("10_multi")
 w.dirty=False
+# PDF を軽くするため、写真は JPEG にして HTML もそちらを指すようにする
+from PIL import Image
+import glob, re
+for f in glob.glob("/tmp/qs/*.png"):
+    Image.open(f).convert("RGB").save(f[:-4] + ".jpg", quality=82, optimize=True)
+html = open("/home/user/csv-plotter/scripts/quickstart/quickstart.html", encoding="utf-8").read()
+open("/tmp/qs/quickstart.html", "w", encoding="utf-8").write(re.sub(r'src="([^"]+)\.png"', r'src="\1.jpg"', html))
+print("jpeg ok")

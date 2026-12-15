@@ -192,10 +192,9 @@ def test_expression_can_use_str_and_other_builtins():
     assert out["Date_Time"].tolist() == ["2026/12/14 09:00", "2026/12/15 10:30"]
     out = E.apply(df, {"expr": "df.assign(n=len(df), r=round(1.26, 1), s=str(int(3.0)))"})
     assert out["n"].tolist() == [2, 2] and out["r"][0] == 1.3 and out["s"][0] == "3"
-    with pytest.raises(NameError):   # ファイル操作や import は使えないまま
-        E.apply(df, {"expr": "open('x.txt')"})
-    with pytest.raises(NameError):
-        E.apply(df, {"expr": "__import__('os')"})
+    # Python の組み込み関数は全部使える（ユーザー判断）
+    out = E.apply(df, {"expr": "df.assign(m=max(1, 2), k=sorted(['b', 'a'])[0])"})
+    assert out["m"][0] == 2 and out["k"][0] == "a"
 
 
 S = pd.DataFrame({"s": ["Ａ1-b_2", " ab ", None, "x-y-z"], "v": [1.5, 2.0, 3.0, 4.0]})

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFontComboBox,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFontComboBox,
                                QFormLayout, QHBoxLayout, QLabel, QMessageBox,
                                QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
@@ -54,6 +54,13 @@ class SettingsPage(QWidget):
         form.addRow("CSV の文字コード (encoding)", self.encoding)
         form.addRow("ノード結果のプレビュー行数", self.preview_rows)
         form.addRow("この PC の速さの補正値", self.speed)
+        self.allow_expr = QCheckBox("自由記述 (expression) の式を動かす")
+        self.allow_expr.setToolTip("オフにすると式のノードはエラーになり、式は動きません。"
+                                   "人から受け取った流れの中身を安全に見たいときに")
+        form.addRow("安全", self.allow_expr)
+        self.formula_guard = QCheckBox("CSV 書き出しで = + - @ で始まる文字に ' を付ける")
+        self.formula_guard.setToolTip("Excel で開いたときに、値が数式として動かないようにします")
+        form.addRow("", self.formula_guard)
         v.addLayout(form)
         row = QHBoxLayout()
         save = QPushButton("保存して反映")
@@ -82,6 +89,8 @@ class SettingsPage(QWidget):
         self.dpi.setValue(int(s["dpi"]))
         self.encoding.setCurrentText(s["encoding"])
         self.preview_rows.setValue(int(s["preview_rows"]))
+        self.allow_expr.setChecked(bool(s["allow_expression"]))
+        self.formula_guard.setChecked(bool(s["csv_formula_guard"]))
         self.speed.setText(f"{float(s['speed_factor']):.2f}（描画するたびに自動で調整）")
         self._font_check()
 
@@ -95,6 +104,8 @@ class SettingsPage(QWidget):
         s["dpi"] = self.dpi.value()
         s["encoding"] = self.encoding.currentText()
         s["preview_rows"] = self.preview_rows.value()
+        s["allow_expression"] = self.allow_expr.isChecked()
+        s["csv_formula_guard"] = self.formula_guard.isChecked()
         s.save()
         self.apply_style()
         self._font_check()

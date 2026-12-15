@@ -22,6 +22,9 @@ from csv_plotter.ui.node_editor import NodeScene, NodeView
 from csv_plotter.data import datetime_columns, numeric_columns
 
 MIME = "application/x-csvplotter-node"
+FAVORITES_LABEL = "よく使う"
+FAVORITES = ["query", "loc", "sort_values", "dropna", "fillna", "to_datetime", "assign",
+             "rename", "drop", "groupby", "resample", "rolling", "merge", "concat", "str"]
 
 
 
@@ -54,24 +57,36 @@ class Palette(QTreeWidget):
         self.setHeaderLabels(["操作 (pandas の名前)"])
         self.setDragEnabled(True)
         self.setToolTip("ダブルクリックかドラッグでノードを追加")
+        self._was_searching = False
         cats: dict[str, QTreeWidgetItem] = {}
         src = QTreeWidgetItem(self, ["入力"])
         it = QTreeWidgetItem(src, [READ_CSV])
         it.setData(0, Qt.UserRole, READ_CSV)
         it.setToolTip(0, "read_csv: CSV を読み込む")
         src.setExpanded(True)
+        from csv_plotter.ops.examples import EXAMPLES
+
+        def add(parent, cls):
+            it = QTreeWidgetItem(parent, [cls.key])
+            it.setData(0, Qt.UserRole, cls.key)
+            ex = EXAMPLES.get(cls.key)
+            it.setToolTip(0, f"{cls.key}: {cls.summary}" +
+                          (f"\nこんな時に: {ex.when}" if ex else "") +
+                          "\n（ノードを選んで「使用例・ヘルプ」で変換前→変換後の例）")
+        # よく使う操作だけ最初から見せる。ほかの分類は閉じておく（クリックで開く・検索でも出る）
+        fav = QTreeWidgetItem(self, [FAVORITES_LABEL])
+        fav.setExpanded(True)
+        for key in FAVORITES:
+            try:
+                add(fav, ops.get(key))
+            except KeyError:
+                pass
         for cls in ops.all_operations():
             parent = cats.get(cls.category)
             if parent is None:
                 parent = cats[cls.category] = QTreeWidgetItem(self, [cls.category])
-                parent.setExpanded(True)
-            it = QTreeWidgetItem(parent, [cls.key])
-            it.setData(0, Qt.UserRole, cls.key)
-            from csv_plotter.ops.examples import EXAMPLES
-            ex = EXAMPLES.get(cls.key)
-            it.setToolTip(0, f"{cls.key}: {cls.summary}" +
-                          (f"\nこんな時に: {ex.when}" if ex else "") +
-                          "\n（ノードを選んで「使用例」で変換前→変換後の例）")
+                parent.setExpanded(False)
+            add(parent, cls)
 
     def filter(self, text: str) -> None:
         """名前か説明に text を含む操作だけ表示する。"""
@@ -84,9 +99,13 @@ class Palette(QTreeWidget):
                 ok = not t or t in ch.text(0).lower() or t in ch.toolTip(0).lower()
                 ch.setHidden(not ok)
                 shown += ok
-            cat.setHidden(shown == 0)
+            # 検索中は「よく使う」を隠す（同じ操作が2回出ないように）
+            cat.setHidden(shown == 0 or (bool(t) and cat.text(0) == FAVORITES_LABEL))
             if t:
                 cat.setExpanded(True)
+            elif self._was_searching:
+                cat.setExpanded(cat.text(0) in ("入力", FAVORITES_LABEL))
+        self._was_searching = bool(t)
 
     def mimeData(self, items):
         md = QMimeData()
@@ -125,17 +144,15 @@ class NodePage(QWidget):
         cv = QVBoxLayout(center)
         cv.setContentsMargins(0, 0, 0, 0)
         bar = QHBoxLayout()
+        # 元に戻す・コピーなどは右クリックメニューと「編集」メニューへ（ボタンは2つだけ）
         for text, slot in (("全体を表示", lambda: self.view.fit()),
-                           ("元に戻す (Ctrl+Z)", self.undo),
-                           ("やり直す (Ctrl+Y)", self.redo),
-                           ("コピー (Ctrl+C)", self.copy_nodes),
-                           ("貼り付け (Ctrl+V)", self.paste_nodes),
-                           ("複製 (Ctrl+D)", self.duplicate),
-                           ("選択を削除 (Delete)", lambda: self.scene.delete_selected()),
                            ("pandas コードをコピー", self.copy_code)):
             b = QPushButton(text)
             b.clicked.connect(slot)
             bar.addWidget(b)
+        hint = QLabel("右クリックで 元に戻す・コピー・削除・CSV 書き出し")
+        hint.setStyleSheet("color: #777;")
+        bar.addWidget(hint)
         bar.addStretch(1)
         self.msg = QLabel("")
         bar.addWidget(self.msg)
@@ -145,6 +162,8 @@ class NodePage(QWidget):
         self.scene.graph_changed.connect(self._graph_changed)
         self.scene.message.connect(self.msg.setText)
         self.view = NodeView(self.scene)
+        self.view.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.view.customContextMenuRequested.connect(self._context_menu)
         cv.addWidget(self.view, 1)
         split.addWidget(center)
 
@@ -155,13 +174,10 @@ class NodePage(QWidget):
         self.title = QLabel("ノードを選んでください")
         self.title.setStyleSheet("font-weight: bold; font-size: 14px;")
         head.addWidget(self.title, 1)
-        self.example_btn = QPushButton("使用例")
-        self.example_btn.setToolTip("どんな時に使うか・設定例・変換前→変換後の例を見る")
+        self.example_btn = QPushButton("使用例・ヘルプ")
+        self.example_btn.setToolTip("どんな時に使うか・設定例・変換前→変換後の例と、pandas の公式ヘルプへのリンク")
         self.example_btn.clicked.connect(self.show_example)
         head.addWidget(self.example_btn)
-        self.help_btn = QPushButton("pandas ヘルプ")
-        self.help_btn.clicked.connect(self._open_help)
-        head.addWidget(self.help_btn)
         sv.addLayout(head)
         name_row = QHBoxLayout()
         name_row.addWidget(QLabel("名前"))
@@ -173,7 +189,8 @@ class NodePage(QWidget):
         name_row.addWidget(self.name_edit, 1)
         sv.addLayout(name_row)
         self.summary = QLabel("")
-        self.summary.setWordWrap(True)
+        self.summary.setWordWrap(False)
+        self.summary.setStyleSheet("color: #555;")
         sv.addWidget(self.summary)
         self.options = OptionsTree()
         self.query = QueryBuilder()
@@ -190,12 +207,8 @@ class NodePage(QWidget):
         apply_btn = QPushButton("適用して計算")
         apply_btn.setDefault(True)
         apply_btn.clicked.connect(self.apply)
-        self.export_btn = QPushButton("CSV に書き出す...")
-        self.export_btn.setToolTip("このノードの結果を CSV ファイルに保存します (to_csv)")
-        self.export_btn.clicked.connect(lambda: self.window().export_csv(self.current))
         row.addWidget(self.enabled)
         row.addStretch(1)
-        row.addWidget(self.export_btn)
         row.addWidget(apply_btn)
         sv.addLayout(row)
         right.addWidget(settings)
@@ -464,7 +477,7 @@ class NodePage(QWidget):
 
     def _show_settings(self, nid, values: dict | None = None):
         has = nid is not None
-        for w in (self.help_btn, self.example_btn, self.enabled, self.export_btn):
+        for w in (self.example_btn, self.enabled):
             w.setEnabled(has)
         if not has:
             self.title.setText("ノードを選んでください")
@@ -472,8 +485,8 @@ class NodePage(QWidget):
             self.name_edit.clear()
             self.name_edit.blockSignals(False)
             self.name_edit.setEnabled(False)
-            self.summary.setText("左の一覧からダブルクリック（またはドラッグ）でノードを追加し、"
-                                 "出力 ● から入力 ● へドラッグしてつなぎます。")
+            self._set_summary("左の一覧からダブルクリック（またはドラッグ）でノードを追加し、"
+                              "出力 ● から入力 ● へドラッグしてつなぎます。")
             self.options.clear()
             self.query.hide()
             self.options.show()
@@ -487,7 +500,7 @@ class NodePage(QWidget):
             self.name_edit.blockSignals(True)
             self.name_edit.setText(n.name)
             self.name_edit.blockSignals(False)
-        self.summary.setText("CSV を読み込みます" if n.is_source else ops.get(n.key).summary)
+        self._set_summary("CSV を読み込みます" if n.is_source else ops.get(n.key).summary)
         self.enabled.blockSignals(True)
         self.enabled.setChecked(n.enabled)
         self.enabled.setEnabled(not n.is_source)
@@ -622,6 +635,47 @@ class NodePage(QWidget):
             self.state.graph_changed.emit()
             self._show_result(self.current)
 
+    def _set_summary(self, text: str, n: int = 46):
+        """説明は1行だけ。全文はマウスを乗せると出る。"""
+        line = text.splitlines()[0] if text else ""
+        short = line if len(line) <= n and line == text else line[: n - 1] + "…"
+        self.summary.setText(short)
+        self.summary.setToolTip(text if short != text else "")
+
+    def _context_menu(self, pos):
+        """ノード図の右クリックメニュー。"""
+        from PySide6.QtWidgets import QMenu
+        from csv_plotter.ui.node_editor import NodeItem
+        it = self.view.itemAt(pos)
+        while it is not None and not isinstance(it, NodeItem):
+            it = it.parentItem()
+        if it is not None and not it.isSelected():
+            self.scene.select(it.nid)
+        sel = bool(self.scene.selectedItems())
+        m = QMenu(self)
+        for text, slot, ok in (
+                ("元に戻す\tCtrl+Z", self.undo, bool(self._undo)),
+                ("やり直す\tCtrl+Y", self.redo, bool(self._redo)),
+                (None, None, None),
+                ("コピー\tCtrl+C", self.copy_nodes, sel),
+                ("貼り付け\tCtrl+V", self.paste_nodes, self._clipboard is not None),
+                ("複製\tCtrl+D", self.duplicate, sel),
+                ("削除\tDelete", lambda: self.scene.delete_selected(), sel),
+                (None, None, None),
+                ("このノードの結果を CSV に書き出す...",
+                 lambda: self.window().export_csv(self.current), self.current is not None),
+                ("使用例・ヘルプ", self.show_example, self.current is not None),
+                ("全体を表示", lambda: self.view.fit(), True)):
+            if text is None:
+                m.addSeparator()
+                continue
+            a = m.addAction(text)
+            a.triggered.connect(slot)
+            a.setEnabled(ok)
+        m.popup(self.view.viewport().mapToGlobal(pos))
+        self._menu = m
+        return m
+
     def show_example(self, key: str | None = None):
         """使用例のウィンドウ（閉じなくても他の操作ができる）。"""
         from PySide6.QtWidgets import QDialog, QTextBrowser
@@ -631,6 +685,7 @@ class NodePage(QWidget):
                 return
             n = self.state.graph.nodes[self.current]
             if n.is_source:
+                self._open_help()
                 return
             key = n.key
         dlg = getattr(self, "_example_dlg", None)
@@ -640,6 +695,7 @@ class NodePage(QWidget):
             dlg.resize(560, 640)
             lay = QVBoxLayout(dlg)
             dlg.browser = QTextBrowser()
+            dlg.browser.setOpenExternalLinks(True)
             lay.addWidget(dlg.browser)
         dlg.browser.setHtml(example_html(key))
         dlg.setWindowTitle(f"使用例 - {key}")
