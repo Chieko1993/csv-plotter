@@ -68,7 +68,7 @@ class GraphPage(QWidget):
         lv.addWidget(self.kind)
         self.options = OptionsTree()
         # よく使うグループだけ最初に開く（ほかはクリックで開く。開け閉めは覚えておく）
-        self.options.open_groups = {"基本", "重ね描き (条件)", "2つの列で集計"}
+        self.options.open_groups = {"基本", "重ね描き (条件)", "2つの列で集計", "密度 (等高線)"}
         self.options.itemChanged.connect(lambda *_: self._schedule_estimate())
         lv.addWidget(self.options, 1)
         self.est = QLabel("")
