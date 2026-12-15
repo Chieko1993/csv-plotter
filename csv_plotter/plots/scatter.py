@@ -43,6 +43,16 @@ class ScatterPlot(PlotType):
             self.notes.append("X と Y に同じ列が選ばれています")
         df = self.text_axis(self.text_axis(df, x, "X軸"), y, "Y軸")
         cmc = opts.get("cmap_col")
+        if not cmc and hue and pd.api.types.is_datetime64_any_dtype(df[hue]):
+            # 日時で色分けすると、時刻の数だけ凡例が並んで固まる（4,000 個で落ちた）。
+            # 色を連続的に変える（カラーマップ）に切り替える
+            cmc = hue
+            opts = {**opts, "cmap_col": hue, "hue": None}
+            self.notes.append(f"「{hue}」は日時なので、色分けではなく「色を連続的に変える列」"
+                              "（カラーマップ）で描きました")
+        if not cmc:
+            self.group_check(df, hue, "色分け")
+            self.group_check(df, style, "マーカー形の分け方", 12)
         if cmc:
             return self._draw_colormap(df, opts, ax, x, y, cmc)
         df = self.as_category(self.as_category(df, hue), style)
@@ -89,7 +99,7 @@ class ScatterPlot(PlotType):
     def _draw_colormap(self, df, opts, ax, x, y, c):
         """時刻・数値の列で色を連続的に変える（時間とともにどこへ移るかを見る用）。"""
         df = self.text_axis(df, c, "色の列")
-        if opts.get("hue"):
+        if opts.get("hue") and opts.get("hue") != c:
             self.notes.append("「色を連続的に変える列」を使ったので、「色で分ける列」は使っていません")
         if opts.get("style"):
             self.notes.append("カラーマップのときは「マーカー形で分ける列」は使えません")

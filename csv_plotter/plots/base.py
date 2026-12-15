@@ -267,6 +267,7 @@ def _num(text: Any, label: str = "") -> float | None:
 DIVERGING = {"coolwarm"}
 COLUMN_KINDS = {"column", "columns"}
 MAX_GROUPS = 30   # 色分け・グループ分けで「カテゴリ」として扱う最大の種類数
+MAX_LEGEND = 60   # 凡例に並べてよい最大の数（これより多いと描画が固まり、Windows では落ちることがある）
 
 
 def is_id_like(s: pd.Series, name: str = "") -> bool:
@@ -418,6 +419,24 @@ class PlotType:
                 "（日付と時刻をつなぐときは df[\"Date\"] + \" \" + df[\"Time\"] のように空白を入れると、"
                 "日時として読めます）")
         return df
+
+    @classmethod
+    def group_check(cls, df: pd.DataFrame, col: str | None, what: str,
+                    limit: int = MAX_LEGEND) -> None:
+        """色分けなどに使う列の種類が多すぎないか（凡例が何千行にもなって固まるのを防ぐ）。
+
+        数値の連続値（グラデーションで色を付ける）はそのまま通す。日時の列は種類が多いと止める。
+        """
+        if not col or col not in df.columns:
+            return
+        if pd.api.types.is_numeric_dtype(df[col]) and not pd.api.types.is_bool_dtype(df[col]):
+            return
+        n = df[col].nunique()
+        if n > limit:
+            hint = ("日時の列は、散布図なら「色を連続的に変える列」に選んでください。"
+                    if pd.api.types.is_datetime64_any_dtype(df[col]) else "")
+            raise ValueError(f"「{col}」は {n:,} 種類あるので、{what}には多すぎます（{limit} 種類まで）。"
+                             f"{hint}種類の少ない列を選ぶか、ノードで区切った列を作ってください")
 
     @staticmethod
     def group_count_check(df: pd.DataFrame, col: str | None, what: str,

@@ -30,10 +30,22 @@ def render(plot_cls: type[PlotType], df: pd.DataFrame, opts: dict[str, Any],
     fig.clear()
     ax = fig.add_subplot(111)
     plot.draw(df, opts, ax)
+    _limit_legends(fig, plot.notes)
     apply_fonts(fig, opts)
     fig.tight_layout()
     fig._notes = list(plot.notes)
     return fig
+
+
+def _limit_legends(fig: Figure, notes: list[str]) -> None:
+    """凡例の項目が多すぎるときは凡例を消す（何千項目もあると描画が固まり、落ちることがある）。"""
+    from csv_plotter.plots.base import MAX_LEGEND
+    for ax in fig.axes:
+        leg = ax.get_legend()
+        if leg is not None and len(leg.get_texts()) > MAX_LEGEND:
+            n = len(leg.get_texts())
+            leg.remove()
+            notes.append(f"凡例が {n:,} 項目になったので、凡例は表示していません")
 
 
 def save_figure(fig: Figure, path: str | Path, dpi: int = 200,

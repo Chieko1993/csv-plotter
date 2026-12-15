@@ -127,6 +127,9 @@ class GraphPage(QWidget):
         nid = self.combo.current_id()
         if nid != self._cur_nid:
             self.remember()
+        w = self.window()
+        if hasattr(w, "autosave"):
+            w.autosave()          # 描画中に落ちても、ここまでのノードの流れは残る
             self._cur_nid = nid
             saved = self._memory.get(nid)
             if saved is not None:

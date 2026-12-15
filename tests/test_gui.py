@@ -631,3 +631,31 @@ def test_node_hit_area_is_only_the_visible_box(win, csv):
     assert not [i for i in sc.items(blank) if isinstance(i, NodeItem)
                 and i.nid == src and i.contains(i.mapFromScene(blank))]
     assert a_item.contains(QPointF(10, -5))       # 上の名前の文字はクリックできる
+
+
+def test_autosave_and_restore(win, csv, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from csv_plotter.ui.main_window import MainWindow
+    src = win.load(csv)
+    win.node_page.scene.select(src)
+    h = win.node_page.add_node("head")
+    win.state.graph.nodes[h].name = "先頭だけ"
+    assert win.autosave() is True
+    assert win.autosave() is False            # 変わっていなければ書かない
+    assert win.autosave_path().exists()
+    w2 = MainWindow()
+    w2.ask_before_close = False
+    # 「続きから読み込む」を押したことにする
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: setattr(
+        self, "_clicked", self.buttons()[0]))
+    monkeypatch.setattr(QMessageBox, "clickedButton",
+                        lambda self: next(b for b in self.buttons() if b.text() == "続きから読み込む"))
+    assert w2.offer_restore() is True
+    assert [n.name for n in w2.state.graph.nodes.values()] == ["", "先頭だけ"]
+    # 「最初から」
+    w3 = MainWindow()
+    w3.ask_before_close = False
+    monkeypatch.setattr(QMessageBox, "clickedButton",
+                        lambda self: next(b for b in self.buttons() if b.text() == "最初から"))
+    assert w3.offer_restore() is False and not w3.state.graph.nodes
+    w2.close(); w3.close()
