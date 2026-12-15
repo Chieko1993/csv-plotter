@@ -47,6 +47,10 @@ def estimate(plot_cls: type[PlotType], df: pd.DataFrame, opts: dict[str, Any],
     if key == "scatter":
         pts = rows
         per_s, per_b, base = 4e-6 * (1 + 0.5 * hue + (1.0 if opts.get("reg") else 0)), 200, 0.2
+        if (opts.get("kde2d") or "なし") != "なし":   # 等高線は計算に使う点の数で決まる
+            nk = min(rows, int(opts.get("kde_max") or 5000))
+            groups = 3 if hue and opts.get("kde_by_hue", True) else 1
+            base += nk * 2.2e-4 * (1 + 0.3 * (groups - 1))
     elif key == "line":
         k = _n_selected(opts, "ys")
         pts = rows * k
@@ -65,6 +69,9 @@ def estimate(plot_cls: type[PlotType], df: pd.DataFrame, opts: dict[str, Any],
         pts = rows * k
         per_s = 3e-7 * (1 + hue) * (3 if opts.get("kde") else 1)
         per_b, base = 100, 0.2
+    elif key == "hexbin":
+        pts = rows
+        per_s, per_b, base = 2e-7, 40, 0.2
     elif key == "pairplot":
         from csv_plotter.plots.pairplot import pair_vars
         nv = len(pair_vars(df, opts))

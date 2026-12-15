@@ -6,7 +6,7 @@ import seaborn as sns
 
 from csv_plotter.options import Option
 from csv_plotter.plots import register
-from csv_plotter.plots import colormap
+from csv_plotter.plots import colormap, density
 from csv_plotter.plots.base import PlotType
 
 
@@ -33,6 +33,7 @@ class ScatterPlot(PlotType):
                help="1〜5 の段階評価どうしなど、点がぴったり重なるときに。"
                     "目盛り1つ分に対する割合（0.15 くらいがおすすめ）。値そのものは変わりません"),
         *colormap.OPTIONS,
+        *density.KDE_OPTIONS,
     )
 
     def draw(self, df, opts, ax):
@@ -57,10 +58,16 @@ class ScatterPlot(PlotType):
                     vals = np.sort(df[c].dropna().unique())
                     step = float(np.min(np.diff(vals))) if len(vals) > 1 else 1.0
                     plot_df[c] = df[c] + rng.uniform(-j, j, len(df)) * step
-        sns.scatterplot(data=plot_df, x=x, y=y, hue=hue, style=style,
-                        s=opts.get("size", 30), alpha=opts.get("alpha", 0.8),
-                        palette=pal, ax=ax,
-                        rasterized=len(df) > 5000)  # PDF を軽くする
+        kde = density.kde_on(opts)
+        if not kde or opts.get("kde_points", True):
+            sns.scatterplot(data=plot_df, x=x, y=y, hue=hue, style=style,
+                            s=opts.get("size", 30), alpha=opts.get("alpha", 0.8),
+                            palette=pal, ax=ax,
+                            rasterized=len(df) > 5000)  # PDF を軽くする
+        if kde:
+            density.draw_kde(self, ax, df, x, y, opts, hue=hue, palette=pal)
+            ax.set_xlabel(x)
+            ax.set_ylabel(y)
         if opts.get("reg") and any(pd.api.types.is_datetime64_any_dtype(df[c]) for c in (x, y)):
             raise ValueError("回帰直線は日時の軸では引けません（回帰直線のチェックを外してください）")
         if opts.get("reg"):
@@ -89,8 +96,12 @@ class ScatterPlot(PlotType):
         if opts.get("reg"):
             if any(pd.api.types.is_datetime64_any_dtype(df[k]) for k in (x, y)):
                 raise ValueError("回帰直線は日時の軸では引けません（回帰直線のチェックを外してください）")
-        colormap.draw(ax, df, x, y, c, opts, size=float(opts.get("size", 30)),
-                      alpha=float(opts.get("alpha", 0.8)))
+        kde = density.kde_on(opts)
+        if not kde or opts.get("kde_points", True):
+            colormap.draw(ax, df, x, y, c, opts, size=float(opts.get("size", 30)),
+                          alpha=float(opts.get("alpha", 0.8)))
+        if kde:
+            density.draw_kde(self, ax, df, x, y, opts)
         if opts.get("reg"):
             sns.regplot(data=df, x=x, y=y, scatter=False, ci=None, ax=ax, color="0.2",
                         line_kws={"lw": 1.5})

@@ -447,3 +447,34 @@ def test_bar_estimators_and_count():
     assert [p.get_height() for p in ax.patches] == [10, 7, 4]
     ax = render(cls, d, {"x": "c", "estimator": "件数 (countplot)", "order": "名前の順"}).axes[0]
     assert [p.get_height() for p in ax.patches] == [2, 3, 1]
+
+
+@pytest.mark.parametrize("mode", ["線", "塗りつぶし"])
+def test_scatter_density_contours(df, mode):
+    fig = render(plots.get("scatter"), df, {"x": "温度", "y": "圧力", "hue": "条件",
+                                            "kde2d": mode, "kde_max": 200})
+    ax = fig.axes[0]
+    from matplotlib.collections import PathCollection
+    # 点（PathCollection）のほかに等高線が増えている
+    assert len(ax.collections) > sum(isinstance(c, PathCollection) for c in ax.collections) or \
+        len(ax.collections) > 2
+
+
+def test_scatter_density_only_contours_and_text_column_error(df):
+    fig = render(plots.get("scatter"), df, {"x": "温度", "y": "圧力", "kde2d": "線",
+                                            "kde_points": False})
+    from matplotlib.collections import PathCollection
+    assert not any(isinstance(c, PathCollection) and len(c.get_offsets()) == len(df)
+                   for c in fig.axes[0].collections)
+    d = df.assign(t=["a"] * len(df))
+    with pytest.raises(ValueError, match="数値"):
+        render(plots.get("scatter"), d, {"x": "t", "y": "圧力", "kde2d": "線"})
+
+
+def test_hexbin_counts_and_value_color(df):
+    fig = render(plots.get("hexbin"), df, {"x": "温度", "y": "圧力", "gridsize": 10})
+    hb = fig.axes[0].collections[0]
+    assert hb.get_array().sum() == df[["温度", "圧力"]].dropna().shape[0]
+    fig = render(plots.get("hexbin"), df, {"x": "温度", "y": "圧力", "C": "圧力",
+                                           "reduce": "max", "bins": "点の数 (対数)"})
+    assert "圧力 の max" in fig.axes[1].get_ylabel()
