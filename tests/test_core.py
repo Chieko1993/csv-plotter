@@ -513,3 +513,52 @@ def test_render_drops_oversized_legend():
     notes = []
     _limit_legends(fig, notes)
     assert ax.get_legend() is None and notes
+
+
+def _box_widths(fig):
+    """描いた箱 (PathPatch) の幅を X 方向の大きさで返す。"""
+    from matplotlib.patches import PathPatch
+    ax = fig.axes[0]
+    out = []
+    for p in ax.patches:
+        if isinstance(p, PathPatch):
+            xs = p.get_path().vertices[:, 0]
+            out.append(round(float(xs.max() - xs.min()), 3))
+    return out
+
+
+def test_box_width_not_split_when_hue_matches_group():
+    """日付ごとに色が1つだけの色分けで、箱が色の数で割られて細くならない。"""
+    rng = np.random.default_rng(1)
+    days = pd.to_datetime(["2026-01-01", "2026-01-03", "2026-01-04", "2026-01-06"])
+    d = pd.DataFrame({"日付": np.repeat(days, 50), "値": rng.normal(size=200)})
+    d["ロット"] = d["日付"].dt.strftime("L%d")
+    fig = render(plots.get("box"), d, {"ys": ["値"], "x": "日付", "hue": "ロット"})
+    w = _box_widths(fig)
+    assert len(w) == 4 and all(abs(v - 0.8) < 0.02 for v in w), w
+    # 箱の中心が目盛りの位置にある（横にずれない）
+    ax = fig.axes[0]
+    xs = [p.get_path().vertices[:, 0] for p in ax.patches if type(p).__name__ == "PathPatch"]
+    centers = sorted(round(float(v.max() + v.min()) / 2, 2) for v in xs)
+    assert centers == [0.0, 1.0, 2.0, 3.0]
+    fig = render(plots.get("box"), d, {"ys": ["値"], "x": "日付", "hue": "日付"})
+    assert all(abs(v - 0.8) < 0.02 for v in _box_widths(fig))
+    fig = render(plots.get("box"), d, {"ys": ["値"], "x": "日付", "hue": "ロット", "width": 0.5})
+    assert all(abs(v - 0.5) < 0.02 for v in _box_widths(fig))
+
+
+def test_box_hue_still_dodges_when_nested():
+    """1つのグループに色が2つ以上あるときは今までどおり横に並べる。"""
+    rng = np.random.default_rng(2)
+    d = pd.DataFrame({"条件": np.repeat(["A", "B"], 40), "群": np.tile(["x", "y"], 40),
+                      "値": rng.normal(size=80)})
+    fig = render(plots.get("box"), d, {"ys": ["値"], "x": "条件", "hue": "群"})
+    w = _box_widths(fig)
+    assert len(w) == 4 and all(v < 0.5 for v in w), w
+
+
+def test_multi_box_width_option():
+    from csv_plotter import multi
+    keys = {o.key: o for o in multi.common_options("box")}
+    assert keys["box_width"].default == 0.8
+    assert "box_width" not in {o.key for o in multi.common_options("scatter")}

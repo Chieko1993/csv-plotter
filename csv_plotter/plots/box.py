@@ -20,8 +20,9 @@ class BoxPlot(PlotType):
         Option("hue", "色で分ける列", "column", optional=True, group="重ね描き (条件)"),
         Option("points", "データ点も重ねる", "bool", default=False, group="重ね描き (条件)"),
         Option("horizontal", "横向き", "bool", default=False, group="体裁"),
-        Option("width", "箱の幅", "float", default=0.8, minimum=0.1, maximum=1.0,
-               step=0.1, group="体裁"),
+        Option("width", "箱の幅 (1.0=隣の箱とくっつく)", "float", default=0.8, minimum=0.1,
+               maximum=1.0, step=0.05, group="体裁",
+               help="色で分けても、1つのグループに色が1つだけなら幅は割られません"),
     )
 
     def draw(self, df, opts, ax):
@@ -51,11 +52,12 @@ class BoxPlot(PlotType):
         else:
             xx, yy = (val, cat) if opts.get("horizontal") else (cat, val)
         pal = self.hue_palette(opts, hue, data)
+        dodge = self.needs_dodge(data, cat, hue)
         sns.boxplot(data=data, x=xx, y=yy, hue=hue, palette=pal,
-                    width=opts.get("width", 0.8), ax=ax,
+                    width=opts.get("width", 0.8), ax=ax, dodge=dodge,
                     showfliers=not opts.get("points"))
         if opts.get("points"):
-            sns.stripplot(data=data, x=xx, y=yy, hue=hue, dodge=bool(hue),
+            sns.stripplot(data=data, x=xx, y=yy, hue=hue, dodge=dodge,
                           palette=pal, color=None if hue else "0.25",
                           size=3, alpha=0.6, ax=ax, legend=False)
         if len(ys) > 1:
@@ -66,12 +68,28 @@ class BoxPlot(PlotType):
         self.finish_axes(ax, opts)
 
     @staticmethod
+    def needs_dodge(data, cat, hue) -> bool:
+        """色分けで箱を横にずらして並べる必要があるか。
+
+        グループ（日付など）ごとに色が1つしかないとき（例: グループと同じ意味の列で色分け）
+        に並べると、箱の幅が色の数で割られて細くなり、位置もずれる。そのときは並べない。
+        """
+        if not hue:
+            return False
+        if not cat:
+            return True
+        if cat == hue:
+            return False
+        counts = data[[cat, hue]].dropna().drop_duplicates().groupby(cat, observed=True).size()
+        return bool((counts > 1).any())
+
+    @staticmethod
     def _draw_columns_fast(df, ys, opts, ax):
         """列ごとの箱ひげを matplotlib で直接描く（100万行×多数列でも速い）。"""
         data = [df[c].dropna().to_numpy() for c in ys]
         horizontal = bool(opts.get("horizontal"))
         bp = ax.boxplot(data, tick_labels=ys, orientation="horizontal" if horizontal
-                        else "vertical", widths=opts.get("width", 0.8) * 0.8,
+                        else "vertical", widths=opts.get("width", 0.8),
                         patch_artist=True, showfliers=not opts.get("points"),
                         medianprops={"color": "0.15"})
         for patch, color in zip(bp["boxes"], sns.color_palette(opts.get("palette"), len(ys))):
