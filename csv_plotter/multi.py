@@ -75,6 +75,9 @@ def common_options(kind: str) -> list[Option]:
              for o in AXIS_OPTIONS] + list(SAVE_OPTIONS)
     if kind not in USES_X:
         opts = [o for o in opts if o.key not in ("logx", "xmin", "xmax")]
+    if kind == "box":
+        opts.append(Option("box_width", "箱の幅 (1.0=隣の箱とくっつく)", "float", default=0.8,
+                           minimum=0.1, maximum=1.0, step=0.05, group="体裁"))
     if kind == "box":   # 箱ひげの X はレイヤー名なので目盛りの指定はない
         opts = [o for o in opts if o.key not in ("xticks", "xstep", "xminor")]
     return [replace(o) for o in opts]
@@ -228,7 +231,7 @@ def render_layers(kind: str, items: list[tuple[Layer, str, pd.DataFrame]],
         ax.set_ylabel({"count": "件数", "percent": "割合 (%)", "density": "密度"}[stat])
     else:  # box
         data = [p.df[p.layer.y].to_numpy(dtype=float) for p in layers]
-        bp = ax.boxplot(data, patch_artist=True, widths=0.6,
+        bp = ax.boxplot(data, patch_artist=True, widths=float(opts.get("box_width", 0.8) or 0.8),
                         tick_labels=[p.label for p in layers])
         for patch, p in zip(bp["boxes"], layers):
             patch.set_facecolor(p.color)
