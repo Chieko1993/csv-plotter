@@ -272,6 +272,34 @@ def test_result_table_tabs_rows_and_stats(win, csv):
     assert np_.stats_model.rowCount() == 3          # 列ごとに1行
 
 
+def test_result_rows_any_range(win, tmp_path):
+    """結果の表は、開始・終わりの欄で好きな範囲の行（iloc）を表示できる。"""
+    import pandas as pd
+    p = tmp_path / "many.csv"
+    pd.DataFrame({"a": range(1000), "b": range(1000)}).to_csv(p, index=False)
+    src = win.load(str(p))
+    np_ = win.node_page
+    np_.scene.select(src)
+    m = np_.preview_model
+    from PySide6.QtCore import Qt
+    assert m.rowCount() == 200 and m.headerData(0, Qt.Vertical) == "0"
+    np_.row_start.setValue(500)                    # 開始だけ変えると幅はそのまま
+    assert m.rowCount() == 200 and m.headerData(0, Qt.Vertical) == "500"
+    np_.row_end.setValue(509)
+    assert m.rowCount() == 10 and m.headerData(9, Qt.Vertical) == "509"
+    np_.row_end.setValue(100)                      # 開始より前なら開始も合わせる
+    assert np_.row_start.value() == 100 and m.rowCount() == 1
+    np_.row_end.setValue(119)
+    np_.row_start.setValue(300)                    # 20 行の幅のままずれる
+    assert np_.row_end.value() == 319 and m.rowCount() == 20
+    np_.set_row_range(0, 99)
+    np_._jump_rows(tail=True)
+    assert m.rowCount() == 100 and m.headerData(99, Qt.Vertical) == "999"
+    np_.row_end.setValue(5000)                     # 行数を超えた値は最後の行まで
+    assert np_.row_end.value() == 999
+    assert "900 ～ 999" in np_.result.text()
+
+
 def test_node_text_fits_for_every_node_type(win):
     """全部のノードで、見出し（名前 #番号）が枠に収まり、入力名が本文と重ならない。"""
     from PySide6.QtGui import QFontMetrics

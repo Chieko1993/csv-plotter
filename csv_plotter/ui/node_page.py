@@ -8,7 +8,7 @@ import pandas as pd
 from PySide6.QtCore import QMimeData, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel, QLineEdit,
-                               QPushButton, QSplitter, QTableView, QTabWidget, QTreeWidget,
+                               QPushButton, QSpinBox, QSplitter, QTableView, QTabWidget, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from csv_plotter import ops
@@ -219,7 +219,37 @@ class NodePage(QWidget):
         self.result = QLabel("")
         self.result.setWordWrap(True)
         pv.addWidget(self.result)
-        # 結果の表: 「先頭の行」と「統計量」をタブで切り替える
+        # 表示する行の範囲（iloc の位置。0 が先頭の行、終わりの行も含む）
+        rng = QHBoxLayout()
+        rng.addWidget(QLabel("表示する行 (iloc):"))
+        self.row_start = QSpinBox()
+        self.row_end = QSpinBox()
+        for sb, tip in ((self.row_start, "表示を始める行の位置（0 が先頭の行）"),
+                        (self.row_end, "表示を終える行の位置（この行も表示します）")):
+            sb.setRange(0, 0)
+            sb.setKeyboardTracking(False)          # 打ち終わって Enter / 移動したときに反映
+            sb.setGroupSeparatorShown(True)
+            sb.setMinimumWidth(90)
+            sb.setToolTip(tip)
+        self._want_start = 0
+        self._want_end: int | None = None          # None: 設定の「プレビュー行数」ぶん
+        self.row_start.valueChanged.connect(lambda _v: self._row_range_changed(self.row_start))
+        self.row_end.valueChanged.connect(lambda _v: self._row_range_changed(self.row_end))
+        rng.addWidget(self.row_start)
+        rng.addWidget(QLabel("～"))
+        rng.addWidget(self.row_end)
+        head_btn = QPushButton("head")
+        head_btn.setToolTip("先頭から表示します（df.head）")
+        head_btn.clicked.connect(lambda: self._jump_rows(tail=False))
+        tail_btn = QPushButton("tail")
+        tail_btn.setToolTip("終わりの行を表示します（df.tail）")
+        tail_btn.clicked.connect(lambda: self._jump_rows(tail=True))
+        rng.addWidget(head_btn)
+        rng.addWidget(tail_btn)
+        rng.addStretch(1)
+        pv.addLayout(rng)
+        self._setting_rows = False
+        # 結果の表: 「行」と「統計量」をタブで切り替える
         self.preview = QTableView()
         self.preview_model = PandasModel()
         self.preview.setModel(self.preview_model)
@@ -227,7 +257,7 @@ class NodePage(QWidget):
         self.stats_model = PandasModel()
         self.stats.setModel(self.stats_model)
         self.result_tabs = QTabWidget()
-        self.result_tabs.addTab(self.preview, "先頭の行")
+        self.result_tabs.addTab(self.preview, "行")
         self.result_tabs.addTab(self.stats, "統計量")
         self.result_tabs.currentChanged.connect(lambda _i: self._update_stats())
         self._result_df: pd.DataFrame | None = None
@@ -543,12 +573,73 @@ class NodePage(QWidget):
             self._set_result(None)
             return
         self.result.setStyleSheet("")
-        from csv_plotter.settings import settings
-        k = int(settings["preview_rows"])
-        self.result.setText(f"結果: {len(df):,} 行 × {len(df.columns)} 列"
-                            f"（先頭 {min(k, len(df)):,} 行を表示）")
-        self.preview_model.set_dataframe(df.head(k))
         self._set_result(df)
+        self._show_rows()
+
+    # ---------- 表示する行の範囲 ----------
+    def _wanted_rows(self) -> tuple[int, int]:
+        """ユーザーが指定した範囲（短い結果で切り詰める前の値）。終わり未指定なら設定の行数ぶん。"""
+        s = self._want_start
+        if self._want_end is None:
+            from csv_plotter.settings import settings
+            return s, s + int(settings["preview_rows"]) - 1
+        return s, self._want_end
+
+    def _show_rows(self):
+        """結果の表に、指定した範囲の行（df.iloc[開始:終わり+1]）を出す。"""
+        df = self._result_df
+        if df is None:
+            return
+        n = len(df)
+        last = max(n - 1, 0)
+        ws, we = self._wanted_rows()
+        s, e = min(ws, last), min(we, last)
+        self._setting_rows = True
+        try:
+            for sb, v in ((self.row_start, s), (self.row_end, e)):
+                sb.setMaximum(last)
+                sb.setValue(v)
+        finally:
+            self._setting_rows = False
+        if n == 0:
+            self.result.setText(f"結果: 0 行 × {len(df.columns)} 列")
+            self.preview_model.set_dataframe(df)
+            return
+        self.result.setText(f"結果: {n:,} 行 × {len(df.columns)} 列"
+                            f"（{s:,} ～ {e:,} 行目の {e - s + 1:,} 行を表示）")
+        self.preview_model.set_dataframe(df.iloc[s:e + 1])
+        self.preview.scrollToTop()
+
+    def _row_range_changed(self, changed):
+        if self._setting_rows:
+            return
+        s, e = self.row_start.value(), self.row_end.value()
+        if changed is self.row_start:              # 開始を動かしたら、表示行数はそのままずらす
+            ws, we = self._wanted_rows()
+            self._want_start = s
+            if self._want_end is not None:
+                self._want_end = s + (we - ws)
+        else:
+            self._want_start, self._want_end = min(s, e), e   # 開始より前なら開始も合わせる
+        self._show_rows()
+
+    def set_row_range(self, start: int, end: int | None) -> None:
+        """表示する行の範囲を指定する（end=None は設定の行数ぶん）。"""
+        self._want_start, self._want_end = max(int(start), 0), end
+        self._show_rows()
+
+    def _jump_rows(self, tail: bool):
+        """今の表示行数のまま、先頭（head）か終わり（tail）へ移動する。"""
+        df = self._result_df
+        if df is None:
+            return
+        ws, we = self._wanted_rows()
+        width = we - ws + 1
+        last = max(len(df) - 1, 0)
+        if tail:
+            self.set_row_range(max(last - width + 1, 0), last)
+        else:
+            self.set_row_range(0, width - 1)
 
     def _set_result(self, df):
         self._result_df = df
